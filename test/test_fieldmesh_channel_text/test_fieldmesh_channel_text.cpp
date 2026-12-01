@@ -74,3 +74,38 @@ int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(FieldMeshSosText, ParsesNamePositionAndBattery) {
+  FmSosInfo s;
+  ASSERT_TRUE(fmParseSosText("Chris: !SOS 48.6935,9.0147 bat64%", s));
+  EXPECT_STREQ("Chris", s.name);
+  EXPECT_TRUE(s.hasPos);
+  EXPECT_NEAR(48.6935, s.lat, 1e-6);
+  EXPECT_NEAR(9.0147, s.lon, 1e-6);
+  EXPECT_EQ(64, s.batt);
+}
+
+TEST(FieldMeshSosText, WithoutGpsOrBattery) {
+  FmSosInfo s;
+  ASSERT_TRUE(fmParseSosText("Alice | Region: !SOS no GPS", s));
+  EXPECT_STREQ("Alice | Region", s.name);
+  EXPECT_FALSE(s.hasPos);
+  EXPECT_EQ(-1, s.batt);
+  ASSERT_TRUE(fmParseSosText("Bob: !SOS no GPS bat5%", s));
+  EXPECT_EQ(5, s.batt);
+}
+
+TEST(FieldMeshSosText, NegativeCoordinatesAndOddInput) {
+  FmSosInfo s;
+  ASSERT_TRUE(fmParseSosText("x: !SOS -33.8679,-151.2073 bat100%", s));
+  EXPECT_TRUE(s.hasPos);
+  EXPECT_NEAR(-151.2073, s.lon, 1e-6);
+  EXPECT_EQ(100, s.batt);
+  ASSERT_TRUE(fmParseSosText("!SOS 123.0,9.0", s));      // latitude out of range, no name
+  EXPECT_FALSE(s.hasPos);
+  EXPECT_STREQ("", s.name);
+  ASSERT_TRUE(fmParseSosText("Eve: !SOS 48.1,9.2 bat999%", s));
+  EXPECT_EQ(-1, s.batt);
+  EXPECT_FALSE(fmParseSosText("Eve: hello", s));
+  EXPECT_FALSE(fmParseSosText(NULL, s));
+}
