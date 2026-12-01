@@ -55,6 +55,9 @@ The prebuilt firmware files of a release are built from this repository at the r
 | [lib/ed25519](lib/ed25519) (Orson Peters) | zlib ([license.txt](lib/ed25519/license.txt)) |
 | [lib/nrf52](lib/nrf52) (Nordic SoftDevice headers) | Nordic Semiconductor license, see the file headers |
 | [arch/esp32/AsyncElegantOTA](arch/esp32/AsyncElegantOTA) (Ayush Sharma) | MIT ([LICENSE](arch/esp32/AsyncElegantOTA/LICENSE)) |
+| Display fonts of the device UI ([src/helpers/ui/fieldmesh/FmFontData.h](src/helpers/ui/fieldmesh/FmFontData.h), converted by `tools/fm-ui/gen_fm_ui.py` from the X11 BDF files in [u8g2](https://github.com/olikraus/u8g2)): Adobe Helvetica | Copyright 1984-1989, 1994 Adobe Systems Incorporated; Copyright 1988, 1994 Digital Equipment Corporation - permission to use, copy, modify, distribute and sell with the copyright notices kept (notice in the file header) |
+| Display font Tom Thumb (same file) - Brian J. Swetland, Robey Pointer | MIT |
+| Display symbols ([src/helpers/ui/fieldmesh/FmIconData.h](src/helpers/ui/fieldmesh/FmIconData.h)): [Open Iconic](https://github.com/iconic/open-iconic) via u8g2 | MIT (icons) / SIL Open Font License 1.1 (font form) |
 | Barlow Semi Condensed font, repeater dashboard and web flasher | SIL Open Font License 1.1 ([OFL.txt](examples/simple_repeater/web/OFL.txt)); the repeater serves the license at `/fm/OFL.txt`, linked under Setup → Box |
 
 Other upstream MeshCore files that come from third parties carry their license in the file header.
