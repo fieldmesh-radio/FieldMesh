@@ -72,5 +72,8 @@ public:
   void drawRect(int x, int y, int w, int h) override;
   void drawXbm(int x, int y, const uint8_t* bits, int w, int h) override;
   uint16_t getTextWidth(const char* str) override;
+  int fmNativeWidth() override { return display.width(); }     // FieldMesh: panel pixels (200x200 on M1)
+  int fmNativeHeight() override { return display.height(); }
+  void fmBlit(const uint8_t* bits, int w, int h) override;
   void endFrame() override;
 };

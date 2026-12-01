@@ -211,6 +211,14 @@ void GxEPDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
   }
 }
 
+// FieldMesh: whole frame of the new UI in panel pixels, no scaling (rows, MSB = left pixel)
+void GxEPDDisplay::fmBlit(const uint8_t* bits, int w, int h) {
+  display_crc.update<int>(w);
+  display_crc.update<int>(h);
+  display_crc.update<uint8_t>(bits, ((w + 7) / 8) * h);
+  display.drawBitmap(0, 0, bits, w, h, _curr_color);
+}
+
 uint16_t GxEPDDisplay::getTextWidth(const char* str) {
   int16_t x1, y1;
   uint16_t w, h;

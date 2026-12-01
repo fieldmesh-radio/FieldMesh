@@ -77,6 +77,7 @@ equivalent place.
 | `helpers/BaseChatMesh.h/.cpp` | `lastAdvertHasLatLon()` (GPS flag of the advert being processed; replaces the old bit-4 hack in `contact.type`) |
 | `helpers/sensors/LocationProvider.h`, `MicroNMEALocationProvider.h` | NMEA sentence callback (GSV signal levels for `GpsCycle`) |
 | `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | `blankScreen()` / `powerOff()` split off from `turnOff()` (M1 power-off drain) - see 4. |
+| `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | 2.4 UI: `fmNativeWidth()` / `fmNativeHeight()` / `fmBlit()` (whole 1-bit frame in panel pixels; default = `drawXbm`, GxEPD draws 200x200 unscaled). Keep the three virtuals when taking the upstream version. |
 
 **Variants**
 

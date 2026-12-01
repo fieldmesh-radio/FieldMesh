@@ -39,6 +39,11 @@ public:
   virtual void drawRect(int x, int y, int w, int h) = 0;
   virtual void drawXbm(int x, int y, const uint8_t* bits, int w, int h) = 0;
   virtual uint16_t getTextWidth(const char* str) = 0;
+  // FieldMesh: the new UI draws a whole 1-bit frame (rows, MSB = left pixel) in panel pixels.
+  // Drivers that scale their coordinates (GxEPD) override these to blit without scaling.
+  virtual int fmNativeWidth() { return _w; }
+  virtual int fmNativeHeight() { return _h; }
+  virtual void fmBlit(const uint8_t* bits, int w, int h) { drawXbm(0, 0, bits, w, h); }
   virtual void drawTextCentered(int mid_x, int y, const char* str) {   // helper method (override to optimise)
     int w = getTextWidth(str);
     setCursor(mid_x - w/2, y);
