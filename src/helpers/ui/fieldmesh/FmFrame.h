@@ -123,7 +123,7 @@ FM_NOINLINE inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFra
     bool side = !s.sub && s.nPages > 0;
     int cx = side ? SW + 4 : 4, cr = W - 4, cw = cr - cx;
     if (side) {
-      const int slot = 28, y0 = (H - slot * s.nPages) / 2;
+      const int slot = (H - 4) / s.nPages < 28 ? (H - 4) / s.nPages : 28, y0 = (H - slot * s.nPages) / 2;
       c.fill(SW, 0, 1, H);
       for (int i = 0; i < s.nPages; i++) {
         int y = y0 + i * slot;
