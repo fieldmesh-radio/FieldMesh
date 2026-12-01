@@ -42,6 +42,34 @@
 
 #include "icons.h"
 
+#if FM_UI_TESTPATTERN
+// FieldMesh 2.4: hardware check of the new UI frame buffer (bit order, offsets, fonts).
+// Build flag -D FM_UI_TESTPATTERN=1 shows the test pattern instead of the boot screen;
+// any key continues to the normal UI. Pattern and expected image: src/helpers/ui/fieldmesh/FmTestPattern.h
+#include <helpers/ui/fieldmesh/FmTestPattern.h>
+
+class FmTestPatternScreen : public UIScreen {
+  UITask* _task;
+  uint8_t _buf[(200 / 8) * 200];   // largest ui-new display (M1 200x200)
+
+public:
+  FmTestPatternScreen(UITask* task) : _task(task) {}
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c(_buf, display.width(), display.height());
+    fmDrawTestPattern(c);
+    display.setColor(UIColor::primary_txt);
+    display.drawXbm(0, 0, c.data(), c.width(), c.height());   // whole frame in one call (MSB-first rows)
+    return 60000;
+  }
+
+  bool handleInput(char c) override {
+    _task->gotoHomeScreen();
+    return true;
+  }
+};
+#endif
+
 // Formats elapsed time as a relative string: "5s", "3m", "2h"
 // Same format on all screens (message history, RECENT, TRACKING).
 static void formatRelTime(char* buf, size_t buf_size, uint32_t now, uint32_t then) {
@@ -2107,6 +2135,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   channel_select = new ChannelSelectScreen(this, NULL);  // set the compose reference below
   msg_compose    = new MsgComposeScreen(this, channel_select);
   ((ChannelSelectScreen*)channel_select)->setCompose(msg_compose);
+#endif
+#if FM_UI_TESTPATTERN
+  splash = new FmTestPatternScreen(this);   // FieldMesh 2.4: frame buffer check instead of the boot screen
 #endif
   setCurrScreen(splash);
 }
