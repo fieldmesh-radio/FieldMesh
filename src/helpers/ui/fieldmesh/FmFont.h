@@ -4,6 +4,12 @@
 
 #include <stdint.h>
 
+// Drawing code is header-only (host tests) but must not be inlined into every screen: one copy each
+// keeps the firmware small (measured: inlining cost ~60 KB flash).
+#ifndef FM_NOINLINE
+  #define FM_NOINLINE __attribute__((noinline))
+#endif
+
 struct FmGlyph {
   uint16_t offset;   // first byte in the font's bitmap array
   uint8_t  width, height;
@@ -19,7 +25,7 @@ struct FmFont {
   uint8_t ascent, descent; // line box: top = baseline - ascent + 1
   uint8_t fallback;        // glyph index used for missing characters ('?')
 
-  const FmGlyph* glyph(uint16_t cp) const {
+  FM_NOINLINE const FmGlyph* glyph(uint16_t cp) const {
     uint8_t i = (cp >= 32 && cp <= 255) ? index[cp - 32] : 0xFF;
     return &glyphs[i == 0xFF ? fallback : i];
   }
@@ -30,7 +36,7 @@ struct FmFont {
 struct FmIcon { uint8_t w, h; const uint8_t* bits; };
 
 // Next code point of a UTF-8 string; advances p. Invalid bytes are returned as 0xFFFF and skipped.
-inline uint16_t fmNextCodepoint(const char*& p) {
+FM_NOINLINE inline uint16_t fmNextCodepoint(const char*& p) {
   uint8_t c = (uint8_t)*p++;
   if (c < 0x80) return c;
   int extra = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;

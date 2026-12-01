@@ -24,7 +24,7 @@ struct FmFonts {
   bool large;
 };
 
-inline FmFonts fmFonts(bool large) {
+FM_NOINLINE inline FmFonts fmFonts(bool large) {
   if (large) return { &fmHelvB14, &fmHelvR12, &fmHelvR10, &fmHelvB24, &fmHelvB12, &fmHelvR10, &fmHelvB08, 17, true };
   return { &fmHelvB08, &fmHelvR08, &fmHelvR08, &fmHelvB12, &fmHelvB08, &fmHelvR08, &fmTomThumb, 10, false };
 }
@@ -53,7 +53,7 @@ struct FmFrameSpec {
 namespace fm {
 
 // status icons right-aligned at xr, returns the left edge
-inline int statusIcons(FmCanvas& c, int xr, int y, bool on, bool big, const FmStatus& st) {
+FM_NOINLINE inline int statusIcons(FmCanvas& c, int xr, int y, bool on, bool big, const FmStatus& st) {
   int x = xr;
   if (st.repeater) {
     if (st.repWifi) { x -= 9; c.icon(x, y, fmIcon8_wifi, on); }
@@ -77,7 +77,7 @@ inline int statusIcons(FmCanvas& c, int xr, int y, bool on, bool big, const FmSt
 }
 
 // page position: n small dots, the current one larger; returns the left edge
-inline int pageDots(FmCanvas& c, int xr, int yc, int n, int cur, bool on = true) {
+FM_NOINLINE inline int pageDots(FmCanvas& c, int xr, int yc, int n, int cur, bool on = true) {
   const int pitch = 4; int x = xr - n * pitch + 1;
   for (int i = 0; i < n; i++, x += pitch) {
     if (i == cur) c.fill(x - 1, yc - 1, 3, 3, on); else c.px(x, yc, on);
@@ -86,7 +86,7 @@ inline int pageDots(FmCanvas& c, int xr, int yc, int n, int cur, bool on = true)
 }
 
 // hint chips: inverted key label, then the meaning
-inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, int n, int x, int top, int maxw) {
+FM_NOINLINE inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, int n, int x, int top, int maxw) {
   if (n <= 0) return;
   const FmFont& tf = *f.cap;
   const FmFont& cf = *f.chip;
@@ -113,7 +113,7 @@ inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, int n, int x, 
 }  // namespace fm
 
 // Draws the frame; returns the content area.
-inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFrameSpec& s) {
+FM_NOINLINE inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFrameSpec& s) {
   using namespace fm;
   const int W = c.width(), H = c.height();
   c.clear();
@@ -172,7 +172,7 @@ inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFrameSpec& s) {
 
 // OLED: carousel of page symbols over the lower part, shown for ~1 s after a page change.
 // shift = animation offset in slots (from -1/+1 towards 0).
-inline void fmDrawCarousel(FmCanvas& c, const FmPageTab* pages, int n, int page, float shift) {
+FM_NOINLINE inline void fmDrawCarousel(FmCanvas& c, const FmPageTab* pages, int n, int page, float shift) {
   using namespace fm;
   const int W = c.width(), H = 24, y0 = c.height() - H, SL = 24;
   c.fill(0, y0, W, H, false); c.fill(0, y0, W, 1);
@@ -190,7 +190,7 @@ inline void fmDrawCarousel(FmCanvas& c, const FmPageTab* pages, int n, int page,
 }
 
 // short message in a double frame in the middle of the screen
-inline void fmDrawToast(FmCanvas& c, const FmFonts& f, const char* msg) {
+FM_NOINLINE inline void fmDrawToast(FmCanvas& c, const FmFonts& f, const char* msg) {
   using namespace fm;
   const FmFont& fid = f.large ? fmHelvB12 : *f.bold;
   int w = FmCanvas::textWidth(fid, msg) + (f.large ? 20 : 10), h = fid.lineHeight() + (f.large ? 10 : 5);

@@ -35,17 +35,17 @@ public:
     return _buf[y * _stride + (x >> 3)] & (0x80 >> (x & 7));
   }
 
-  void fill(int x, int y, int w, int h, bool on = true) {
+  FM_NOINLINE void fill(int x, int y, int w, int h, bool on = true) {
     for (int j = y; j < y + h; j++)
       for (int i = x; i < x + w; i++) px(i, j, on);
   }
-  void rect(int x, int y, int w, int h, bool on = true) {
+  FM_NOINLINE void rect(int x, int y, int w, int h, bool on = true) {
     fill(x, y, w, 1, on); fill(x, y + h - 1, w, 1, on);
     fill(x, y, 1, h, on); fill(x + w - 1, y, 1, h, on);
   }
 
   // bitmap in the same format as the canvas (rows, ceil(w/8) bytes, MSB = left); only set bits are drawn
-  void bitmap(int x, int y, const uint8_t* bits, int w, int h, bool on = true) {
+  FM_NOINLINE void bitmap(int x, int y, const uint8_t* bits, int w, int h, bool on = true) {
     int nb = (w + 7) / 8;
     for (int r = 0; r < h; r++)
       for (int c = 0; c < w; c++)
@@ -55,7 +55,7 @@ public:
   void icon(int x, int y, const FmIcon& ic, bool on = true) { bitmap(x, y, ic.bits, ic.w, ic.h, on); }
 
   // text with its line box starting at 'top'; returns the pen position after the last glyph
-  int text(const FmFont& f, int x, int top, const char* utf8, bool on = true) {
+  FM_NOINLINE int text(const FmFont& f, int x, int top, const char* utf8, bool on = true) {
     int base = top + f.ascent - 1;
     for (const char* p = utf8; *p; ) {
       uint16_t cp = fmNextCodepoint(p);
@@ -73,7 +73,7 @@ public:
     return x;
   }
 
-  static int textWidth(const FmFont& f, const char* utf8) {
+  FM_NOINLINE static int textWidth(const FmFont& f, const char* utf8) {
     int w = 0;
     for (const char* p = utf8; *p; ) {
       uint16_t cp = fmNextCodepoint(p);

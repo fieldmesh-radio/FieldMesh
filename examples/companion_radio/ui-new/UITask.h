@@ -103,7 +103,8 @@ class UITask : public AbstractUITask {
   UIScreen* msg_history;    // message history (one message per view)
   UIScreen* msg_filter;     // filter/navigation screen
   UIScreen* fav_preview;    // favourite popup (most recent message from a favourite)
-  UIScreen* outdoor_menu;
+  UIScreen* outdoor_menu;   // Group menu (all favourites, GPS share, Off-Grid)
+  UIScreen* fav_list;       // favourites list and contact details (2.4)
   UIScreen* sos_alert;      // SOS alarm screen (received)
   UIScreen* sos_send;       // SOS send screen
 #if UI_HAS_JOYSTICK
@@ -143,6 +144,8 @@ public:
   // Navigation helpers
   void gotoHomeScreen()    { setCurrScreen(home); }
   void gotoMsgFilter()     { setCurrScreen(msg_filter); }  // used by MsgComposeScreen::_doSend()
+  void gotoGroupMenu()     { setCurrScreen(outdoor_menu); }
+  void gotoFavList();      // impl. in .cpp (FavListScreen is not known in the header)
 #if UI_HAS_JOYSTICK
   void gotoChannelSelect();  // loads channels and switches to channel_select (impl. in .cpp)
 #endif

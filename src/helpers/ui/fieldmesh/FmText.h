@@ -11,7 +11,7 @@
 
 // Copy 'in' (UTF-8) to 'out' keeping only characters the fonts can draw (Latin-1), collapsing runs of
 // spaces and trimming. If nothing is left and a key is given, the first 4 key bytes as 8 hex digits.
-inline void fmDisplayName(char* out, size_t outsz, const char* in, const uint8_t* key = nullptr) {
+FM_NOINLINE inline void fmDisplayName(char* out, size_t outsz, const char* in, const uint8_t* key = nullptr) {
   size_t o = 0;
   bool space = true;   // drops leading spaces
   for (const char* p = in ? in : ""; *p && o + 3 < outsz; ) {
@@ -34,7 +34,7 @@ inline void fmDisplayName(char* out, size_t outsz, const char* in, const uint8_t
 }
 
 // Byte length of the longest prefix of 'utf8' (whole characters) that is at most maxw pixels wide.
-inline size_t fmPrefixFitting(const FmFont& f, const char* utf8, int maxw) {
+FM_NOINLINE inline size_t fmPrefixFitting(const FmFont& f, const char* utf8, int maxw) {
   int w = 0;
   const char* p = utf8;
   while (*p) {
@@ -50,7 +50,7 @@ inline size_t fmPrefixFitting(const FmFont& f, const char* utf8, int maxw) {
 }
 
 // 'in' shortened with "..." so that it fits into maxw pixels.
-inline const char* fmFit(char* out, size_t outsz, const FmFont& f, const char* in, int maxw) {
+FM_NOINLINE inline const char* fmFit(char* out, size_t outsz, const FmFont& f, const char* in, int maxw) {
   if (FmCanvas::textWidth(f, in) <= maxw) {
     strncpy(out, in, outsz - 1); out[outsz - 1] = 0;
     return out;
@@ -67,7 +67,7 @@ inline const char* fmFit(char* out, size_t outsz, const FmFont& f, const char* i
 struct FmLine { uint16_t start, len; };
 
 // Word wrap: breaks at spaces; a word longer than a whole line is split. Returns the number of lines.
-inline int fmWrap(const FmFont& f, const char* s, int maxw, FmLine* lines, int maxLines) {
+FM_NOINLINE inline int fmWrap(const FmFont& f, const char* s, int maxw, FmLine* lines, int maxLines) {
   int n = 0;
   size_t len = strlen(s), i = 0;
   while (i < len && n < maxLines) {
@@ -105,7 +105,7 @@ inline int fmWrap(const FmFont& f, const char* s, int maxw, FmLine* lines, int m
 }
 
 // "59s", "3m", "2h", "5d" (as the firmware lists show it)
-inline const char* fmAgeShort(char* out, size_t outsz, uint32_t secs) {
+FM_NOINLINE inline const char* fmAgeShort(char* out, size_t outsz, uint32_t secs) {
   if (secs < 60) snprintf(out, outsz, "%us", (unsigned)secs);
   else if (secs < 3600) snprintf(out, outsz, "%um", (unsigned)(secs / 60));
   else if (secs < 86400) snprintf(out, outsz, "%uh", (unsigned)(secs / 3600));
@@ -114,7 +114,7 @@ inline const char* fmAgeShort(char* out, size_t outsz, uint32_t secs) {
 }
 
 // "59 s ago", "3 min ago", "2 h ago", "1 day ago", "5 days ago"
-inline const char* fmAgeLong(char* out, size_t outsz, uint32_t secs) {
+FM_NOINLINE inline const char* fmAgeLong(char* out, size_t outsz, uint32_t secs) {
   if (secs < 60) snprintf(out, outsz, "%u s ago", (unsigned)secs);
   else if (secs < 3600) snprintf(out, outsz, "%u min ago", (unsigned)(secs / 60));
   else if (secs < 86400) snprintf(out, outsz, "%u h ago", (unsigned)(secs / 3600));
@@ -122,13 +122,13 @@ inline const char* fmAgeLong(char* out, size_t outsz, uint32_t secs) {
   return out;
 }
 
-inline const char* fmCount99(char* out, size_t outsz, int n) {
+FM_NOINLINE inline const char* fmCount99(char* out, size_t outsz, int n) {
   if (n > 99) snprintf(out, outsz, "99+"); else snprintf(out, outsz, "%d", n < 0 ? 0 : n);
   return out;
 }
 
 // "direct", "1 hop", "3 hops", "" (unknown)
-inline const char* fmHops(char* out, size_t outsz, int hops) {
+FM_NOINLINE inline const char* fmHops(char* out, size_t outsz, int hops) {
   if (hops < 0) out[0] = 0;
   else if (hops == 0) snprintf(out, outsz, "direct");
   else snprintf(out, outsz, "%d %s", hops, hops == 1 ? "hop" : "hops");
@@ -136,7 +136,7 @@ inline const char* fmHops(char* out, size_t outsz, int hops) {
 }
 
 // distance in metres -> "115 m", "2.4 km", "187 km"
-inline const char* fmDistance(char* out, size_t outsz, uint32_t metres) {
+FM_NOINLINE inline const char* fmDistance(char* out, size_t outsz, uint32_t metres) {
   if (metres < 1000) snprintf(out, outsz, "%u m", (unsigned)metres);
   else if (metres < 100000) snprintf(out, outsz, "%u.%u km", (unsigned)(metres / 1000), (unsigned)((metres % 1000) / 100));
   else snprintf(out, outsz, "%u km", (unsigned)(metres / 1000));

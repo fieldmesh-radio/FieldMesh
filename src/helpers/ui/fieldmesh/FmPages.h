@@ -10,7 +10,7 @@
 #define FM_ONLINE_SECS 1800   // "online" = heard within 30 min (same window as the Start page counter)
 
 // ---------------------------------------------------------------- empty state
-inline void fmDrawEmpty(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmIcon& ic16, const FmIcon& ic8, const char* t) {
+FM_NOINLINE inline void fmDrawEmpty(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmIcon& ic16, const FmIcon& ic8, const char* t) {
   using namespace fm;
   int cy = (a.y + a.b + 1) / 2, xc = a.x + a.w / 2;
   if (f.large) { c.icon(xc - 8, cy - 22, ic16); textCB(c, *f.body, a.x, a.w, cy, t); }
@@ -28,7 +28,7 @@ struct FmStartView {
 };
 
 namespace fm {
-inline void modeChips(FmCanvas& c, const FmFont& fid, int x, int y, int h, int maxX, bool big, bool share, bool og) {
+FM_NOINLINE inline void modeChips(FmCanvas& c, const FmFont& fid, int x, int y, int h, int maxX, bool big, bool share, bool og) {
   struct Chip { const FmIcon* ic; const char* t; } chips[2];
   int n = 0;
   if (share) chips[n++] = { &fmIcon8_fm_marker, "GPS share" };
@@ -50,7 +50,7 @@ inline void modeChips(FmCanvas& c, const FmFont& fid, int x, int y, int h, int m
 }
 }  // namespace fm
 
-inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmStartView& v) {
+FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmStartView& v) {
   using namespace fm;
   char nStr[8], buf[24];
   fmCount99(nStr, sizeof(nStr), v.unread);
@@ -118,7 +118,7 @@ inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea& a, const Fm
 // ---------------------------------------------------------------- Heard
 struct FmHeardRow { const char* name; uint32_t age; };
 
-inline void fmDrawHeard(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmHeardRow* list, int n) {
+FM_NOINLINE inline void fmDrawHeard(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmHeardRow* list, int n) {
   using namespace fm;
   char t[24], age[16];
   if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_people, fmIcon8_people, "Nobody heard yet"); return; }
@@ -158,14 +158,14 @@ struct FmFavRow {
 
 namespace fm {
 // distance text: nullptr = contact has no position, "---" = no own fix
-inline const char* favDist(char* out, size_t sz, const FmFavRow& m, bool ownFix) {
+FM_NOINLINE inline const char* favDist(char* out, size_t sz, const FmFavRow& m, bool ownFix) {
   if (!m.hasPos) return nullptr;
   if (!ownFix) { snprintf(out, sz, "---"); return out; }
   return fmDistance(out, sz, m.metres);
 }
 }  // namespace fm
 
-inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, bool ownFix) {
+FM_NOINLINE inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, bool ownFix) {
   using namespace fm;
   char dv[16], age[16], hp[12], sub[64], more[32];
   if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_star, fmIcon8_star, "No favourites yet"); return; }
@@ -210,7 +210,7 @@ inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea& a, const Fm
 }
 
 // "All favourites": one line per contact, selected line inverted
-inline void fmDrawFavList(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, int sel, bool ownFix) {
+FM_NOINLINE inline void fmDrawFavList(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, int sel, bool ownFix) {
   using namespace fm;
   const bool big = f.large;
   const int P = f.pitch, mh = big ? P + 2 : P + 1;
@@ -233,7 +233,7 @@ inline void fmDrawFavList(FmCanvas& c, const FmFonts& f, const FmArea& a, const 
 }
 
 // contact details: everything the contact list knows (read only)
-inline void fmDrawFavInfo(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow& m, bool ownFix) {
+FM_NOINLINE inline void fmDrawFavInfo(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow& m, bool ownFix) {
   using namespace fm;
   char dv[16], age[24], hp[16], t[48];
   bool on = m.age <= FM_ONLINE_SECS;
@@ -278,7 +278,7 @@ struct FmRadioView {
   uint32_t floodTx, relaySkipped;
 };
 
-inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRadioView& r) {
+FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRadioView& r) {
   using namespace fm;
   char t[32];
   if (f.large) {
@@ -334,7 +334,7 @@ struct FmGpsView {
   const char* alt;   // "450 m"
 };
 
-inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmGpsView& g) {
+FM_NOINLINE inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmGpsView& g) {
   using namespace fm;
   static const char* dash = "---";
   char t[48];
@@ -375,7 +375,7 @@ inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmGp
 struct FmRepeaterRow { const char* name; float snrOut, snrIn; };
 
 namespace fm {
-inline const char* snrTxt(char* out, size_t sz, float v) {
+FM_NOINLINE inline const char* snrTxt(char* out, size_t sz, float v) {
   int t = (int)(v * 10 + (v < 0 ? -0.5f : 0.5f));   // one decimal, rounded
   snprintf(out, sz, "%s%d.%d", t < 0 ? "-" : "", (t < 0 ? -t : t) / 10, (t < 0 ? -t : t) % 10);
   return out;
@@ -383,7 +383,7 @@ inline const char* snrTxt(char* out, size_t sz, float v) {
 }  // namespace fm
 
 // searched = false: no search yet
-inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRepeaterRow* list, int n, bool searched) {
+FM_NOINLINE inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRepeaterRow* list, int n, bool searched) {
   using namespace fm;
   char o[12], in[12], t[48];
   if (!searched) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "No search yet"); return; }
@@ -416,7 +416,7 @@ inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmArea& a, cons
 }
 
 // ---------------------------------------------------------------- SOS page
-inline void fmDrawSosPage(FmCanvas& c, const FmFonts& f, const FmArea& a) {
+FM_NOINLINE inline void fmDrawSosPage(FmCanvas& c, const FmFonts& f, const FmArea& a) {
   using namespace fm;
   int cx = a.x + a.w / 2;
   if (f.large) {
@@ -432,7 +432,7 @@ inline void fmDrawSosPage(FmCanvas& c, const FmFonts& f, const FmArea& a) {
 }
 
 // SOS send flow (2 steps like SOSSendScreen)
-inline void fmDrawSosSend(FmCanvas& c, const FmFonts& f, const FmArea& a, bool confirm, bool ownFix) {
+FM_NOINLINE inline void fmDrawSosSend(FmCanvas& c, const FmFonts& f, const FmArea& a, bool confirm, bool ownFix) {
   using namespace fm;
   int cx = a.x + a.w / 2, cy = (a.y + a.b + 1) / 2;
   if (f.large) {
@@ -456,7 +456,7 @@ inline void fmDrawSosSend(FmCanvas& c, const FmFonts& f, const FmArea& a, bool c
 }
 
 // Incoming SOS: whole screen inverted. where = distance (own fresh fix), coordinates, or "no position".
-inline void fmDrawSosAlarm(FmCanvas& c, const FmFonts& f, const char* name, const char* where, int battPct, bool whereBig, bool joystick) {
+FM_NOINLINE inline void fmDrawSosAlarm(FmCanvas& c, const FmFonts& f, const char* name, const char* where, int battPct, bool whereBig, bool joystick) {
   using namespace fm;
   const int W = c.width();
   char b[24], t[64];
@@ -497,7 +497,7 @@ struct FmMenuItem {
   bool on;
 };
 
-inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMenuItem* items, int n, int sel) {
+FM_NOINLINE inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMenuItem* items, int n, int sel) {
   using namespace fm;
   const bool big = f.large;
   const int mh = big ? 28 : f.pitch + 1;
@@ -543,7 +543,7 @@ struct FmMsgView {
 };
 
 // Returns the maximum scroll offset (lines); 'scroll' is clamped by the caller with it.
-inline int fmDrawMessage(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMsgView& m, int scroll) {
+FM_NOINLINE inline int fmDrawMessage(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMsgView& m, int scroll) {
   using namespace fm;
   const bool big = f.large;
   const int P = f.pitch;
@@ -594,7 +594,7 @@ inline int fmDrawMessage(FmCanvas& c, const FmFonts& f, const FmArea& a, const F
 }
 
 // ---------------------------------------------------------------- L1: channel select and keyboard
-inline void fmDrawChannelSelect(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* names, int n, int sel) {
+FM_NOINLINE inline void fmDrawChannelSelect(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* names, int n, int sel) {
   using namespace fm;
   const int mh = f.pitch + 1;
   int vis = (a.b - a.y + 2) / mh; if (vis < 1) vis = 1;
@@ -609,7 +609,7 @@ inline void fmDrawChannelSelect(FmCanvas& c, const FmFonts& f, const FmArea& a, 
 }
 
 // rows: '_' = space, '<' = delete, '~' = send (as MsgComposeScreen)
-inline void fmDrawKeyboard(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* rows, int nRows,
+FM_NOINLINE inline void fmDrawKeyboard(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* rows, int nRows,
                            int kr, int kc, const char* draft, int maxLen) {
   using namespace fm;
   char cnt[12], ch[2] = { 0, 0 };
