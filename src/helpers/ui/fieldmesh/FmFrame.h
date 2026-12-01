@@ -24,7 +24,7 @@ struct FmFonts {
   bool large;
 };
 
-FM_NOINLINE inline FmFonts fmFonts(bool large) {
+inline FmFonts fmFonts(bool large) {   // inlined: with a constant only one font set is linked
   if (large) return { &fmHelvB14, &fmHelvR12, &fmHelvR10, &fmHelvB24, &fmHelvB12, &fmHelvR10, &fmHelvB08, 17, true };
   return { &fmHelvB08, &fmHelvR08, &fmHelvR08, &fmHelvB12, &fmHelvB08, &fmHelvR08, &fmTomThumb, 10, false };
 }

@@ -126,5 +126,31 @@ int main(int argc, char** argv) {
       fmDrawKeyboard(c, f, a, KB, 4, 1, 2, "HALLO", 20); save(c, dn, "compose", true);
     }
   }
+  // Station G2 repeater (prototype g2shots.js, scenario "normal")
+  {
+    static uint8_t gbuf[1024];
+    FmCanvas c(gbuf, 128, 64);
+    FmFonts f = fmFonts(false);
+    static const FmPageTab RP[] = { { &fmIcon16_home }, { &fmIcon16_signal }, { &fmIcon16_chat }, { &fmIcon16_trash },
+                                    { &fmIcon16_fm_wifi }, { &fmIcon16_fm_power } };
+    static const char* RT[] = { "Gipfel Repeater", "Off-Grid", "Room server", "Room reset", "WiFi", "Power" };
+    static const char* RH[] = { nullptr, "switch on", "switch off", "reset room", "switch off", "turn off" };
+    static const char* RN[] = { "rstatus", "roffgrid", "rroom", "rreset", "rwifi", "rpower" };
+    FmStatus st = { 0, false, false, false, false, false, true, true, true, true };
+    FmRepView v = { "869.618", "62.5", 8, 8, false, "EU", true, "BaseCamp", 3, 12, true, "FieldMesh-Gipfel", 1, false };
+    for (int p = 0; p < 6; p++) {
+      FmHint h[1] = { { FM_KEY_HOLD, RH[p] ? RH[p] : "" } };
+      FmFrameSpec s = { RT[p], false, RP, 6, p, h, RH[p] ? 1 : 0, st };
+      FmArea a = fmDrawFrame(c, f, s);
+      fmDrawRepeaterPage(c, f, a, p, v);
+      save(c, "g2", RN[p], true);
+    }
+    FmHint h[1] = { { FM_KEY_HOLD, "again: RESET" } };
+    FmFrameSpec s = { RT[3], false, RP, 6, 3, h, 1, st };
+    FmArea a = fmDrawFrame(c, f, s);
+    v.resetArmed = true;
+    fmDrawRepeaterPage(c, f, a, FM_REP_RESET, v);
+    save(c, "g2", "rreset_confirm", true);
+  }
   return 0;
 }

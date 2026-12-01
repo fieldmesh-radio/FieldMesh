@@ -21,11 +21,15 @@ class UITask {
   char _fm_msg[24];
   unsigned long _fm_msg_until = 0;
   unsigned long _fm_confirm_until = 0;   // second long press confirms a reset
+  unsigned long _fm_nav_until = 0, _fm_anim_t0 = 0;   // 2.4: page symbols after a page change
+  int8_t _fm_anim_dir = 0;
+  int _fm_refresh_ms = 1000;
 
   void fmRenderBoot();   // boot screen text below the logo
   void fmRenderPage();
-  void fmDrawHeader(const char* title);
   void fmOnClick();
+  void fmOnDoubleClick();   // 2.4: previous page
+  void fmChangePage(int dir);
   void fmOnLongPress();
 #endif
 public:

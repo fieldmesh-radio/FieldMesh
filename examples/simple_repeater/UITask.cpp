@@ -127,6 +127,9 @@ void UITask::loop() {
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     fmOnLongPress();
     _auto_off = millis() + AUTO_OFF_MILLIS;
+  } else if (ev == BUTTON_EVENT_DOUBLE_CLICK) {   // FieldMesh 2.4: 2x = previous page
+    fmOnDoubleClick();
+    _auto_off = millis() + AUTO_OFF_MILLIS;
   }
 #else
   if (ev == BUTTON_EVENT_CLICK) {
@@ -150,7 +153,11 @@ void UITask::loop() {
       renderCurrScreen();
       _display->endFrame();
 
+#ifdef FIELDMESH_REPEATER
+      _next_refresh = millis() + _fm_refresh_ms;   // FieldMesh: faster while the page symbols move
+#else
       _next_refresh = millis() + 1000;   // refresh every second
+#endif
     }
     if (millis() > _auto_off) {
       _display->turnOff();

@@ -67,7 +67,7 @@ equivalent place.
 |---|---|
 | `MyMesh.h` | include `FieldMeshRepeater.h`; base class `FieldMeshUIHost`; member block after `matching_peer_indexes`; overrides `onAckRecv`, `searchChannelsByHash`, `onGroupDataRecv`, `getCADFailMaxDuration`, `filterRecvFloodPacket` (if upstream adds its own `filterRecvFloodPacket` to the repeater, merge both); `FieldMeshUIHost` implementation; `getFirmwareVer()` returns `fmAppVersion(FIRMWARE_VERSION)` |
 | `MyMesh.cpp` | `fmStatsRx/Tx` in `logRx/logTx` · `fmOffGridRegion` + `fmRoomRecv` in `onRecvPacket` · `fmOffGridIgnoresHopPolicy` in `allowPacketForward` · Off-Grid un-scoped send at the top of `sendFloodScoped` · `fmNodeSeen` in `onAnonDataRecv`, `onPeerDataRecv` · `fmNodeHeard` in `onAdvertRecv` · `fmInitMembers()` in the constructor · `fmBegin()` in `begin()` · `fmRoomSendAdvert` after the adverts · `fmHandleCommand` in `handleCommand` · `fmRelayDelay()` in `getRetransmitDelay` · advert + `fmOnNetworkChange()` after Off-Grid radio switch · `fmRoomLoop/fmStatsLoop/fmWebLoop` in `loop()` · `fmWebIsOn()` in `hasPendingWork()` · `getFirmwareVer()` instead of `FIRMWARE_VERSION` in `REQ_TYPE_GET_OWNER_INFO` |
-| `UITask.h` / `UITask.cpp` | host pointer + menu declarations; boot screen text below the logo = `fmRenderBoot()`; `fmRenderPage()`; button hooks (menu itself in `FieldMeshUI.cpp`) |
+| `UITask.h` / `UITask.cpp` | host pointer + menu declarations; boot screen text below the logo = `fmRenderBoot()`; `fmRenderPage()`; button hooks incl. double click (menu itself in `FieldMeshUI.cpp`); refresh interval `_fm_refresh_ms` (2.4 page animation) |
 | `main.cpp` | `ui_task.setFieldMeshHost()` |
 
 **Shared code (`src/`)**

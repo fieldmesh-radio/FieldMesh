@@ -642,3 +642,89 @@ FM_NOINLINE inline void fmDrawKeyboard(FmCanvas& c, const FmFonts& f, const FmAr
     }
   }
 }
+
+// ---------------------------------------------------------------- FieldMesh repeater (Station G2)
+// Same information as before (simple_repeater/FieldMeshUI.cpp), laid out with the shared frame:
+// radio lines like the L1 Radio page, on/off as the menu switch.
+enum FmRepPage : uint8_t { FM_REP_STATUS, FM_REP_OFFGRID, FM_REP_ROOM, FM_REP_RESET, FM_REP_WIFI, FM_REP_POWER, FM_REP_COUNT };
+
+struct FmRepView {
+  const char* freq;      // active frequency "869.618" (Off-Grid page: "869.4625")
+  const char* bw;
+  int sf, cr;
+  bool offgrid;
+  const char* region;    // Off-Grid region label ("EU")
+  bool room;
+  const char* roomName;
+  int clients, posts;
+  bool wifi;
+  const char* ssid;
+  int phones;
+  bool resetArmed;       // room reset: first hold done, second hold within 5 s resets
+};
+
+namespace fm {
+FM_NOINLINE inline int repSwitch(FmCanvas& c, const FmFonts& f, const FmArea& a, int y, bool on, const char* detail) {
+  toggleSw(c, a.x, y + 1, 17, 9, on);
+  int x2 = c.text(*f.bold, a.x + 21, y, on ? "On" : "Off");
+  if (detail && detail[0]) textFit(c, *f.body, x2 + 5, y, detail, a.x + a.w - x2 - 5);
+  return y + f.pitch + 2;
+}
+}  // namespace fm
+
+FM_NOINLINE inline void fmDrawRepeaterPage(FmCanvas& c, const FmFonts& f, const FmArea& a, uint8_t page, const FmRepView& v) {
+  using namespace fm;
+  const int P = f.pitch + 1;
+  int y = a.y;
+  char t[48];
+  switch (page) {
+    case FM_REP_STATUS: {
+      int x2 = c.text(*f.bold, a.x, y, v.freq); c.text(*f.body, x2 + 3, y, "MHz");
+      textR(c, *f.body, a.x + a.w, y, v.offgrid ? "Off-Grid" : "Normal"); y += P;
+      snprintf(t, sizeof(t), "SF %d  CR %d", v.sf, v.cr); c.text(*f.body, a.x, y, t);
+      snprintf(t, sizeof(t), "BW %s", v.bw); textR(c, *f.body, a.x + a.w, y, t);
+      break;
+    }
+    case FM_REP_OFFGRID:
+      y = repSwitch(c, f, a, y, v.offgrid, nullptr);
+      if (v.offgrid) snprintf(t, sizeof(t), "%s %s MHz", v.region, v.freq); else snprintf(t, sizeof(t), "now %s MHz", v.freq);
+      c.text(*f.body, a.x, y, t);
+      break;
+    case FM_REP_ROOM:
+      y = repSwitch(c, f, a, y, v.room, nullptr);
+      if (v.room) {
+        textFit(c, *f.body, a.x, y, v.roomName, a.w); y += P;
+        snprintf(t, sizeof(t), "%d clients", v.clients); c.text(*f.body, a.x, y, t);
+        snprintf(t, sizeof(t), "%d posts", v.posts); textR(c, *f.body, a.x + a.w, y, t);
+      }
+      break;
+    case FM_REP_RESET:
+      if (v.resetArmed) {   // second hold within 5 s: make it unmistakable
+        rfill(c, a.x, y - 1, a.w, a.b - a.y + 3);
+        warnIcon(c, a.x + 3, y + 3, 16, false);
+        c.text(*f.bold, a.x + 24, y + 1, "Hold again", false);
+        c.text(*f.body, a.x + 24, y + 12, "to RESET the room", false);
+      } else {
+        c.icon(a.x, y + 2, fmIcon8_trash);
+        c.text(*f.body, a.x + 11, y, "Deletes posts, users"); y += P;
+        c.text(*f.body, a.x + 11, y, "and password."); y += P;
+        c.text(*f.body, a.x + 11, y, "The name stays.");
+      }
+      break;
+    case FM_REP_WIFI:
+      y = repSwitch(c, f, a, y, v.wifi, v.wifi ? "" : "dashboard off");
+      if (v.wifi) {
+        textFit(c, *f.body, a.x, y, v.ssid, a.w); y += P;
+        c.text(*f.body, a.x, y, "192.168.4.1");
+        snprintf(t, sizeof(t), "%d %s", v.phones, v.phones == 1 ? "phone" : "phones"); textR(c, *f.body, a.x + a.w, y, t);
+      }
+      break;
+    case FM_REP_POWER: {
+      int cy = (a.y + a.b + 1) / 2;
+      c.icon(a.x + 2, cy - 8, fmIcon16_fm_power);
+      c.text(*f.bold, a.x + 24, cy - 10, "Turn off");
+      c.text(*f.body, a.x + 24, cy, "the repeater");
+      break;
+    }
+  }
+}
