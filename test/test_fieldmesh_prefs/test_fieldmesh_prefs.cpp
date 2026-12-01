@@ -207,6 +207,20 @@ TEST(FieldMeshPrefs, RepeatFlagRoundTrips) {
   }
 }
 
+TEST(FieldMeshPrefs, QuickReplyLanguageRoundTripsInFm) {
+  NodePrefs saved;
+  EXPECT_EQ(0, saved.quick_reply_lang);   // English by default
+  saved.quick_reply_lang = 1;
+  std::string json = save(saved);
+  size_t fm = json.find("fm:{"), key = json.find("qr_lang:");
+  ASSERT_NE(std::string::npos, key) << json;
+  EXPECT_GT(key, fm) << json;
+  NodePrefs loaded;
+  ReplayStream in(json);
+  ASSERT_TRUE(loaded.loadSerial(in));
+  EXPECT_EQ(1, loaded.quick_reply_lang);
+}
+
 TEST(FieldMeshPrefs, RepeatIsOffByDefault) {
   NodePrefs p;
   EXPECT_FALSE(p.isRepeatEn());

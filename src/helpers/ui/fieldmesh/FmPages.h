@@ -487,7 +487,7 @@ FM_NOINLINE inline void fmDrawSosAlarm(FmCanvas& c, const FmFonts& f, const char
 }
 
 // ---------------------------------------------------------------- menus
-enum FmMenuKind : uint8_t { FM_MENU_PLAIN, FM_MENU_COUNT, FM_MENU_TOGGLE };
+enum FmMenuKind : uint8_t { FM_MENU_PLAIN, FM_MENU_COUNT, FM_MENU_TOGGLE, FM_MENU_VALUE };
 struct FmMenuItem {
   const char* text;
   const FmIcon* icon16;
@@ -495,6 +495,7 @@ struct FmMenuItem {
   FmMenuKind kind;
   int count;
   bool on;
+  const char* value;   // FM_MENU_VALUE: short text on the right ("EN")
 };
 
 FM_NOINLINE inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMenuItem* items, int n, int sel) {
@@ -522,12 +523,14 @@ FM_NOINLINE inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& 
         right = bx;
       }
       if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 31, cy - 6, 28, 14, it.on, v); right = a.x + a.w - 31; }
+      if (it.kind == FM_MENU_VALUE && it.value) { right = textR(c, *f.bold, a.x + a.w - 3, cy - 8, it.value, v) - FmCanvas::textWidth(*f.bold, it.value); }
       textFit(c, *f.body, a.x + 26, cy - 8, it.text, right - a.x - 26 - 4, v);
     } else {
       int ty = y - 1, right = a.x + a.w;
       if (it.icon8) c.icon(a.x + 1, ty + 2, *it.icon8, v);
       if (it.kind == FM_MENU_COUNT) { textR(c, *f.bold, a.x + a.w - 2, ty, cnt, v); right = a.x + a.w - 2 - FmCanvas::textWidth(*f.bold, cnt); }
       if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 17, ty + 2, 15, 8, it.on, v); right = a.x + a.w - 17; }
+      if (it.kind == FM_MENU_VALUE && it.value) { textR(c, *f.bold, a.x + a.w - 2, ty, it.value, v); right = a.x + a.w - 2 - FmCanvas::textWidth(*f.bold, it.value); }
       textFit(c, *f.body, a.x + 12, ty, it.text, right - a.x - 12 - 3, v);
     }
   }

@@ -83,9 +83,13 @@ static inline bool fmParseSosText(const char* text, FmSosInfo& out) {
     }
   }
   const char* b = strstr(p, "bat");
-  if (b != NULL && b[3] >= '0' && b[3] <= '9') {
+  if (b != NULL) {
+    b += 3;
+    while (*b == ' ') b++;   // "bat64%", also "bat 64%"
+  }
+  if (b != NULL && *b >= '0' && *b <= '9') {
     int v = 0;
-    for (b += 3; *b >= '0' && *b <= '9' && v < 1000; b++) v = v * 10 + (*b - '0');
+    for (; *b >= '0' && *b <= '9' && v < 1000; b++) v = v * 10 + (*b - '0');
     if (*b == '%' && v <= 100) out.batt = v;
   }
   return true;

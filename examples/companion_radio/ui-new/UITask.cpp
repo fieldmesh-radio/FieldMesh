@@ -43,6 +43,7 @@
 #include "icons.h"
 #include <helpers/ui/fieldmesh/FmPages.h>   // FieldMesh 2.4 UI building kit
 #include "../ChannelText.h"
+#include "../QuickReplies.h"   // FieldMesh 2.4: quick replies (one-button boards)
 
 #if FM_UI_TESTPATTERN
 // FieldMesh 2.4: hardware check of the new UI frame buffer (bit order, offsets, fonts).
@@ -171,7 +172,7 @@ static FmArea fmSubFrame(FmCanvas& c, const FmFonts& f, UITask* task, const char
 static const FmHint FM_H_MENU[]    = { { FM_KEY_OK, "select" } };
 static const FmHint FM_H_VIEW[]    = { { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
 static const FmHint FM_H_FAVLIST[] = { { FM_KEY_OK, "details" } };
-static const FmHint FM_H_FAVINFO[] = { { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_FAVINFO[] = { { FM_KEY_OK, "write" }, { FM_KEY_BACK, "back" } };
 static const FmHint FM_H_POPUP[]   = { { FM_KEY_OK, "close" } };
 static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_BACK, "cancel" } };
 static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_OK, "cancel" } };
@@ -180,7 +181,8 @@ static const FmHint FM_H_CHANSEL[] = { { FM_KEY_OK, "write" }, { FM_KEY_BACK, "b
 static const FmHint FM_H_MENU[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "ok" } };
 static const FmHint FM_H_VIEW[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_2X, "back" } };
 static const FmHint FM_H_FAVLIST[] = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "details" } };
-static const FmHint FM_H_FAVINFO[] = { { FM_KEY_PRESS, "next" }, { FM_KEY_2X, "back" } };
+static const FmHint FM_H_FAVINFO[] = { { FM_KEY_HOLD, "reply" }, { FM_KEY_2X, "back" } };
+static const FmHint FM_H_REPLY[]   = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "send" } };
 static const FmHint FM_H_POPUP[]   = { { FM_KEY_PRESS, "close" } };
 static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_PRESS, "cancel" } };
 static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_PRESS, "cancel" } };
@@ -217,13 +219,13 @@ static const char* fmMessageBody(const char* msg, const char* from) {
 // Read from the contact list on every render: name, last heard (lastmod), position, path.
 // Order: with position by distance (needs an own fix), then the rest by last heard.
 #define FM_MAX_FAVS 24
-struct FmFavStore { char name[33]; char pos[24]; uint8_t key[4]; };
+struct FmFavStore { char name[33]; char pos[24]; char dm[24]; uint8_t key[PUB_KEY_SIZE]; };
 static FmFavStore fm_fav_store[FM_MAX_FAVS];
 static FmFavRow fm_favs[FM_MAX_FAVS];
 static int fm_num_favs = 0;
 static bool fm_favs_fix = false;
 
-static int fmLoadFavs(uint32_t now) {
+static int fmLoadFavs(uint32_t now, const UITask* task = nullptr) {
   GpsCycle& gps = the_mesh.gpsCycle();
   fm_favs_fix = gps.hasFreshFix();
   double own_lat = gps.latitude() / 1000000.0, own_lon = gps.longitude() / 1000000.0;
@@ -237,14 +239,14 @@ static int fmLoadFavs(uint32_t now) {
     FmFavStore& s = store[n];
     FmFavRow& r = rows[n];
     fmDisplayName(s.name, sizeof(s.name), ci.name, ci.id.pub_key);
-    memcpy(s.key, ci.id.pub_key, 4);
+    memcpy(s.key, ci.id.pub_key, PUB_KEY_SIZE);
     r.name = s.name;
     r.age = fmAge(now, ci.lastmod);
     r.hops = ci.out_path_len == OUT_PATH_UNKNOWN ? -1 : (ci.out_path_len & 63);
     r.hasPos = !(ci.gps_lat == 0 && ci.gps_lon == 0);
     r.metres = 0;
     r.pos = nullptr;
-    r.dm = nullptr;
+    r.dm = task ? task->directMessageState(ci.id.pub_key, s.dm, sizeof(s.dm)) : nullptr;
     if (r.hasPos) {
       snprintf(s.pos, sizeof(s.pos), "%.5f, %.5f", ci.gps_lat / 1000000.0, ci.gps_lon / 1000000.0);
       r.pos = s.pos;
@@ -271,6 +273,7 @@ static int fmLoadFavs(uint32_t now) {
     fm_favs[i] = rows[order[i]];
     fm_favs[i].name = fm_fav_store[i].name;
     if (fm_favs[i].pos) fm_favs[i].pos = fm_fav_store[i].pos;
+    if (fm_favs[i].dm) fm_favs[i].dm = fm_fav_store[i].dm;
   }
   fm_num_favs = n;
   return n;
@@ -1004,12 +1007,13 @@ class MsgFilterScreen : public UIScreen {
 #if UI_HAS_JOYSTICK
   enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_SEND, ROW_BACK, ROW_COUNT } _cursor;
 #else
-  enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_BACK, ROW_COUNT } _cursor;
+  enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_REPLIES, ROW_BACK, ROW_COUNT } _cursor;
 #endif
+  NodePrefs* _prefs;
 
 public:
-  MsgFilterScreen(UITask* task, UIScreen* history)
-    : _task(task), _history(history), _cursor(ROW_ALL) {}
+  MsgFilterScreen(UITask* task, UIScreen* history, NodePrefs* prefs)
+    : _task(task), _history(history), _cursor(ROW_ALL), _prefs(prefs) {}
 
   int render(DisplayDriver& display) override {
     FmCanvas c = fmBegin(display);
@@ -1019,7 +1023,10 @@ public:
       { "All messages", &fmIcon16_envelope_closed, &fmIcon8_envelope_closed, FM_MENU_COUNT, h->getNumTotal(), false },
       { "Favourites", &fmIcon16_star, &fmIcon8_star, FM_MENU_COUNT, h->getNumFavorites(), false },
 #if UI_HAS_JOYSTICK
-      { "Send message", &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false },
+      { "Send message", &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false, nullptr },
+#else
+      { "Quick replies", &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_VALUE, 0, false,
+        FM_QUICK_REPLY_LANG_NAMES[_prefs->quick_reply_lang < FM_QUICK_REPLY_LANGS ? _prefs->quick_reply_lang : 0] },
 #endif
       { "Back", &fmIcon16_chevron_left, &fmIcon8_chevron_left, FM_MENU_PLAIN, 0, false },
     };
@@ -1072,6 +1079,10 @@ public:
     if (c == KEY_ENTER) {
       if (_cursor == ROW_BACK) {
         _task->gotoHomeScreen();
+      } else if (_cursor == ROW_REPLIES) {   // switch the language of the quick replies
+        _prefs->quick_reply_lang = (_prefs->quick_reply_lang + 1) % FM_QUICK_REPLY_LANGS;
+        the_mesh.savePrefs();
+        _task->notify(UIEventType::ack);
       } else {
         ((MsgHistoryScreen*)_history)->setFilter(_cursor == ROW_FAVORITES);
         _task->setCurrScreen(_history);
@@ -1170,6 +1181,9 @@ class MsgComposeScreen : public UIScreen {
   UITask*   _task;
   UIScreen* _channel_select;  // accessible for ChannelSelectScreen::setCompose() (set in constructor)
   uint8_t   _channel_idx;
+  bool      _direct = false;          // 2.4: direct message to a favourite instead of a channel
+  uint8_t   _dm_key[PUB_KEY_SIZE];
+  char      _dm_name[33];
 
   char    _text[21];   // max 20 characters + terminator
   uint8_t _text_len;
@@ -1184,6 +1198,12 @@ class MsgComposeScreen : public UIScreen {
   void _doSend() {
     if (_text_len == 0) {
       _task->showAlert("Empty!", 1000);
+      return;
+    }
+    if (_direct) {   // retried like the app; the details page shows the state
+      if (_task->startDirectMessage(_dm_key, _text)) _task->notify(UIEventType::ack);
+      else _task->showAlert("Still sending", 1500);
+      _task->returnToFavList();
       return;
     }
     if (the_mesh.sendChannelMessage(_channel_idx, _text)) {
@@ -1202,7 +1222,16 @@ public:
     _text[0] = 0;
   }
 
+  void resetDirect(const uint8_t* pub_key, const char* name) {
+    reset(0);
+    _direct = true;
+    memcpy(_dm_key, pub_key, PUB_KEY_SIZE);
+    strncpy(_dm_name, name, sizeof(_dm_name) - 1);
+    _dm_name[sizeof(_dm_name) - 1] = 0;
+  }
+
   void reset(uint8_t channel_idx) {
+    _direct = false;
     _channel_idx = channel_idx;
     _text[0] = 0;
     _text_len = 0;
@@ -1216,7 +1245,8 @@ public:
     // title: channel name
     ChannelDetails ch;
     char name[33] = "?", title[40];
-    if (the_mesh.getChannel(_channel_idx, ch)) fmDisplayName(name, sizeof(name), ch.name);
+    if (_direct) snprintf(name, sizeof(name), "%s", _dm_name);
+    else if (the_mesh.getChannel(_channel_idx, ch)) fmDisplayName(name, sizeof(name), ch.name);
     snprintf(title, sizeof(title), "To %s", name);
     FmArea a = fmSubFrame(c, f, _task, title, nullptr, 0);
     fmDrawKeyboard(c, f, a, ROWS, 4, _row, _col, _text, 20);
@@ -1262,6 +1292,10 @@ public:
       return true;
     }
     // Back key = cancel, return to ChannelSelectScreen
+    if (c == KEY_BACK && _direct) {
+      _task->returnToFavList();
+      return true;
+    }
     if (c == KEY_BACK) {
       _task->gotoChannelSelect();
       return true;
@@ -1471,7 +1505,7 @@ public:
   int render(DisplayDriver& display) override {
     FmCanvas c = fmBegin(display);
     FmFonts f = fmFontsFor(c);
-    int n = fmLoadFavs(_rtc->getCurrentTime());
+    int n = fmLoadFavs(_rtc->getCurrentTime(), _task);
     for (int i = 0; i < n; i++) if (memcmp(fm_fav_store[i].key, _key, 4) == 0) { _sel = i; break; }
     if (_sel >= n) _sel = n > 0 ? n - 1 : 0;
     if (n == 0) {
@@ -1493,6 +1527,10 @@ public:
     if (c == KEY_NEXT && n > 0) { _sel = (_sel + 1) % n; keepKey(); return true; }
     if (c == KEY_PREV && n > 0) { _sel = (_sel + n - 1) % n; keepKey(); return true; }
     if ((c == KEY_ENTER || c == KEY_RIGHT) && !_info && n > 0) { _info = true; return true; }
+    if (c == KEY_ENTER && _info && _sel < n) {   // OK = write a direct message
+      _task->gotoComposeDirect(fm_fav_store[_sel].key, fm_favs[_sel].name);
+      return true;
+    }
     if (c == KEY_BACK || c == KEY_LEFT || c == KEY_SELECT) {
       if (_info) _info = false; else _task->gotoGroupMenu();
       return true;
@@ -1504,7 +1542,65 @@ public:
       return true;
     }
     if (c == KEY_ENTER && !_info && n > 0) { _info = true; return true; }   // hold = details
+    if (c == KEY_ENTER && _info && _sel < n) {                              // hold = quick reply
+      _task->gotoQuickReply(fm_fav_store[_sel].key, fm_favs[_sel].name);
+      return true;
+    }
 #endif
+    return false;
+  }
+};
+
+// ── Quick replies (one-button boards: Group → All favourites → details → HOLD) ─
+// Fixed texts in the language set in the Messages menu; press = next, hold = send, 2x = back.
+class QuickReplyScreen : public UIScreen {
+  UITask* _task;
+  NodePrefs* _node_prefs;
+  uint8_t _key[PUB_KEY_SIZE];
+  char _name[33];
+  int _sel = 0;
+
+public:
+  QuickReplyScreen(UITask* task, NodePrefs* prefs) : _task(task), _node_prefs(prefs) { _name[0] = 0; }
+
+  void open(const uint8_t* pub_key, const char* name) {
+    memcpy(_key, pub_key, PUB_KEY_SIZE);
+    strncpy(_name, name, sizeof(_name) - 1);
+    _name[sizeof(_name) - 1] = 0;
+    _sel = 0;
+  }
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    char title[40];
+    snprintf(title, sizeof(title), "To %s", _name);
+    FmMenuItem items[FM_QUICK_REPLY_COUNT];
+    for (int i = 0; i < FM_QUICK_REPLY_COUNT; i++)
+      items[i] = { fmQuickReply(_node_prefs->quick_reply_lang, i), &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false, nullptr };
+#if UI_HAS_JOYSTICK
+    FmArea a = fmSubFrame(c, f, _task, title, FM_H_MENU, FM_N(FM_H_MENU));
+#else
+    FmArea a = fmSubFrame(c, f, _task, title, FM_H_REPLY, FM_N(FM_H_REPLY));
+#endif
+    fmDrawMenu(c, f, a, items, FM_QUICK_REPLY_COUNT, _sel);
+    return 5000;
+  }
+
+  bool handleInput(char c) override {
+    if (c == KEY_NEXT || c == KEY_RIGHT) { _sel = (_sel + 1) % FM_QUICK_REPLY_COUNT; return true; }
+#if UI_HAS_JOYSTICK
+    if (c == KEY_PREV) { _sel = (_sel + FM_QUICK_REPLY_COUNT - 1) % FM_QUICK_REPLY_COUNT; return true; }
+    if (c == KEY_BACK || c == KEY_LEFT) { _task->returnToFavList(); return true; }
+#else
+    if (c == KEY_PREV || c == KEY_LEFT) { _task->returnToFavList(); return true; }   // 2x = back
+#endif
+    if (c == KEY_ENTER) {   // hold (one button) / OK (joystick) = send
+      if (_task->startDirectMessage(_key, fmQuickReply(_node_prefs->quick_reply_lang, _sel))) _task->notify(UIEventType::ack);
+      else _task->showAlert("Still sending", 1500);
+      _task->returnToFavList();
+      return true;
+    }
     return false;
   }
 };
@@ -1687,10 +1783,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   splash = new SplashScreen(this);
   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
   msg_history = new MsgHistoryScreen(this, &rtc_clock);
-  msg_filter  = new MsgFilterScreen(this, msg_history);
+  msg_filter  = new MsgFilterScreen(this, msg_history, node_prefs);
   fav_preview = new FavPreviewScreen(this, &rtc_clock);
   outdoor_menu = new OutdoorMenuScreen(this, node_prefs, &rtc_clock);
   fav_list     = new FavListScreen(this, &rtc_clock);
+  quick_reply  = new QuickReplyScreen(this, node_prefs);
   sos_alert = new SOSAlertScreen(this, node_prefs);
   sos_send  = new SOSSendScreen(this, node_prefs);
 #if UI_HAS_JOYSTICK
@@ -2176,6 +2273,7 @@ void UITask::loop() {
   }
 
   userLedHandler();
+  dmLoop();   // FieldMesh 2.4: retries of a direct message written on the device
 
 #ifdef PIN_BUZZER
   if (buzzer.isPlaying())  buzzer.loop();
@@ -2276,6 +2374,69 @@ void UITask::loop() {
 #endif
 }
 
+void UITask::gotoQuickReply(const uint8_t* pub_key, const char* name) {
+  ((QuickReplyScreen*)quick_reply)->open(pub_key, name);
+  setCurrScreen(quick_reply);
+}
+
+#if UI_HAS_JOYSTICK
+void UITask::gotoComposeDirect(const uint8_t* pub_key, const char* name) {
+  ((MsgComposeScreen*)msg_compose)->resetDirect(pub_key, name);
+  setCurrScreen(msg_compose);
+}
+#endif
+
+// ── Direct messages written on the device (2.4) ───────────────────────────
+// One at a time, retried exactly like the MeshCore app (DmRetry.h).
+bool UITask::startDirectMessage(const uint8_t* pub_key, const char* text) {
+  if (_dm.busy() || text == NULL || text[0] == 0) return false;
+  memcpy(_dm_key, pub_key, sizeof(_dm_key));
+  strncpy(_dm_text, text, sizeof(_dm_text) - 1);
+  _dm_text[sizeof(_dm_text) - 1] = 0;
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (ci == NULL) return false;
+  _dm.timestamp = rtc_clock.getCurrentTimeUnique();   // the same for every attempt
+  _dm.start(ci->out_path_len != OUT_PATH_UNKNOWN, millis());
+  dmLoop();   // first attempt right away
+  return true;
+}
+
+void UITask::dmLoop() {
+  if (!_dm.busy()) return;
+  unsigned long now = millis();
+  FmDmRetry::Action a = _dm.poll(now);
+  if (a == FmDmRetry::SEND || a == FmDmRetry::RESET_PATH_AND_SEND) {
+    uint32_t ack = 0, timeout = 0;
+    bool flood = false;
+    if (the_mesh.sendDirectMessageAttempt(_dm_key, _dm.timestamp, _dm.nextAttempt(), _dm_text,
+                                          a == FmDmRetry::RESET_PATH_AND_SEND, ack, timeout, flood)) {
+      _dm.sent(ack, timeout, flood, the_mesh.isOffGridActive(), now);
+    } else {
+      _dm.sendFailed(now);
+    }
+    if (_display != NULL && _display->isOn()) _next_refresh = 100;   // show "sending 2/5"
+  } else if (a == FmDmRetry::FAILED_NOW) {
+    showAlert("Not delivered", 2500);
+    refreshDisplay();
+  }
+}
+
+void UITask::onACKRecv(uint32_t ack_crc) {
+  if (_dm.onAck(ack_crc)) {
+    notify(UIEventType::ack);
+    showAlert("Delivered", 1500);
+    refreshDisplay();
+  }
+}
+
+const char* UITask::directMessageState(const uint8_t* pub_key, char* buf, size_t sz) const {
+  if (_dm.state == FmDmRetry::IDLE || memcmp(pub_key, _dm_key, sizeof(_dm_key)) != 0) return nullptr;
+  if (_dm.state == FmDmRetry::SENDING)
+    snprintf(buf, sz, "sending %d/%d%s", _dm.attempts, _dm.total, _dm.lastFlood ? " (flood)" : "");
+  else snprintf(buf, sz, "%s", _dm.state == FmDmRetry::DELIVERED ? "delivered" : "failed");
+  return buf;
+}
+
 void UITask::gotoFavList() {
   ((FavListScreen*)fav_list)->open();
   setCurrScreen(fav_list);
@@ -2327,10 +2488,19 @@ char UITask::checkDisplayOn(char c) {
 }
 
 char UITask::handleLongPress(char c) {
+  // 2.4: screens re-render only every few seconds now - redraw right after a long press action
+  _next_refresh = 0;
+  _auto_off = millis() + AUTO_OFF_MILLIS;
   if (millis() - ui_started_at < 8000) {   // long press in first 8 seconds since startup -> CLI/rescue
     the_mesh.enterCLIRescue();
     c = 0;   // consume event
-  } else if (curr == outdoor_menu || curr == fav_list) {
+#if UI_HAS_JOYSTICK
+  } else if (curr == msg_compose) {
+    // long press OK on the keyboard = send (KEY_SELECT, a short press types the character)
+    curr->handleInput(KEY_SELECT);
+    c = 0;
+#endif
+  } else if (curr == outdoor_menu || curr == fav_list || curr == quick_reply) {
     // Long press in menu / favourites list = execute selection
     curr->handleInput(KEY_ENTER);
     c = 0;
