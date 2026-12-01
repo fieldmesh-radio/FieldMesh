@@ -166,6 +166,7 @@ public:
   void returnFromDirect()  { setCurrScreen(_dm_return ? _dm_return : home); }
   // reply to a favourite: opens quick replies (one button) or the keyboard (joystick)
   bool replyTo(const uint8_t* key_prefix, const char* name, UIScreen* back);
+  bool replyToChannel(uint8_t channel_idx, UIScreen* back);   // answer in the channel of the message
   void toggleOffGrid();   // 2.4: Radio page, long press
 
   // direct messages (2.4): start sending (false while another one is still being sent)

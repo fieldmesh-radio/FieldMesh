@@ -219,16 +219,16 @@ static const char* fmMessageBody(const char* msg, const char* from) {
   return msg;
 }
 
-// key prefix of the contact with this name (channel messages carry only the sender's name)
 #define FM_KEY_PREFIX 6
-static bool fmContactKeyByName(const char* name, uint8_t* out) {
-  if (name == NULL || name[0] == 0) return false;
-  static ContactInfo ci;   // static: large struct, keep it off the stack
-  for (uint32_t i = 0; i < MAX_CONTACTS + MAX_ANON_CONTACTS; i++) {
-    if (!the_mesh.getContactByIdx(i, ci)) break;
-    if (ci.name[0] != 0 && strcmp(ci.name, name) == 0) { memcpy(out, ci.id.pub_key, FM_KEY_PREFIX); return true; }
+
+// index of the channel with this name, -1 if none (replies to a channel message go to that channel)
+static int fmChannelIndexByName(const char* name) {
+  if (name == NULL || name[0] == 0 || name[0] == '[') return -1;   // "[DM]" / "[CH]"
+  ChannelDetails ch;
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    if (the_mesh.getChannel(i, ch) && ch.name[0] != 0 && strcmp(ch.name, name) == 0) return i;
   }
-  return false;
+  return -1;
 }
 
 // ── Favourites (Group page, favourites list) ──────────────────────────────
@@ -789,8 +789,9 @@ class MsgHistoryScreen : public UIScreen {
     char msg[80];
     bool is_favorite;
     bool valid;           // true = entry in use, false = deleted/empty
-    bool has_key;         // 2.4: sender known as a contact -> reply possible
+    bool has_key;         // 2.4: direct message from a known contact -> reply as direct message
     uint8_t key[FM_KEY_PREFIX];
+    int8_t ch_idx;        // 2.4: channel message -> reply to this channel (-1: none)
   };
   #define MAX_HISTORY_MSGS 32
   int num_total;            // number of valid entries in RAM = message counter on HomeScreen
@@ -858,7 +859,7 @@ public:
 
   // Add new message — only when app is NOT connected (called by UITask::newMsg)
   void addMessage(uint8_t path_len, const char* from_name, const char* msg_text, bool is_favorite = false, const char* channel_name = nullptr,
-                  const uint8_t* sender_key = nullptr) {
+                  const uint8_t* sender_key = nullptr, int ch_idx = -1) {
     head = (head + 1) % MAX_HISTORY_MSGS;
 
     // If the new head slot was still occupied (ring buffer full): correct the counter
@@ -886,6 +887,7 @@ public:
 
     strncpy(p->msg, msg_text ? msg_text : "", sizeof(p->msg) - 1);
     if (sender_key) { memcpy(p->key, sender_key, FM_KEY_PREFIX); p->has_key = true; }
+    p->ch_idx = (int8_t)ch_idx;
 
     num_total++;
     display_idx = head;
@@ -911,6 +913,10 @@ public:
       if (history[i].valid) shiftTimestamp(history[i].timestamp, delta_secs);
     }
   }
+
+  // 2.4: favourites' messages can be answered: channel messages in their channel, direct messages
+  // as a direct message to the sender
+  static bool canReply(const MsgEntry& e) { return e.is_favorite && (e.ch_idx >= 0 || e.has_key); }
 
   int getNumFavorites() const {
     int n = 0;
@@ -950,7 +956,7 @@ public:
     char title[33], from[33];
     fmChannelTitle(title, sizeof(title), p->channel_tag);
     fmDisplayName(from, sizeof(from), p->from_name);
-    bool reply = p->is_favorite && p->has_key;
+    bool reply = canReply(*p);
     FmArea a = reply ? fmSubFrame(c, f, _task, title, FM_H_VIEW_REPLY, FM_N(FM_H_VIEW_REPLY))
                      : fmSubFrame(c, f, _task, title, FM_H_VIEW, FM_N(FM_H_VIEW));
     FmMsgView m = { from, p->is_favorite, fmAge(_rtc->getCurrentTime(), p->timestamp), pos, visible,
@@ -997,9 +1003,10 @@ public:
     // 2.4: reply to a favourite (one button: hold, joystick: OK). "Delete all" is in the Messages menu now.
     if (c == KEY_ENTER) {
       auto p = &history[display_idx];
-      if (p->valid && p->is_favorite && p->has_key) {
+      if (p->valid && canReply(*p)) {
         _scroll = 0;
-        _task->replyTo(p->key, p->from_name, this);
+        if (p->ch_idx >= 0) _task->replyToChannel((uint8_t)p->ch_idx, this);
+        else _task->replyTo(p->key, p->from_name, this);
       }
       return true;
     }
@@ -1152,6 +1159,7 @@ class FavPreviewScreen : public UIScreen {
     char     msg[80];
     bool     has_key;
     uint8_t  key[FM_KEY_PREFIX];
+    int      ch_idx;
   } _entry;
   bool _has_entry = false;
 
@@ -1165,8 +1173,9 @@ public:
 
   // Called by UITask::newMsg() — always overwrites the last entry.
   void setMessage(uint8_t path_len, const char* from_name, const char* text, const char* channel_name = nullptr,
-                  const uint8_t* sender_key = nullptr) {
+                  const uint8_t* sender_key = nullptr, int ch_idx = -1) {
     _entry.timestamp = _rtc->getCurrentTime();
+    _entry.ch_idx = ch_idx;
     _entry.has_key = sender_key != nullptr;
     if (sender_key) memcpy(_entry.key, sender_key, FM_KEY_PREFIX);
     strncpy(_entry.from_name, from_name, sizeof(_entry.from_name) - 1);
@@ -1196,7 +1205,8 @@ public:
     char title[33], from[33];
     fmChannelTitle(title, sizeof(title), _entry.channel_tag);
     fmDisplayName(from, sizeof(from), _entry.from_name);
-    FmArea a = _entry.has_key ? fmSubFrame(c, f, _task, title, FM_H_POPUP_REPLY, FM_N(FM_H_POPUP_REPLY))
+    bool reply = _entry.ch_idx >= 0 || _entry.has_key;
+    FmArea a = reply ? fmSubFrame(c, f, _task, title, FM_H_POPUP_REPLY, FM_N(FM_H_POPUP_REPLY))
                               : fmSubFrame(c, f, _task, title, FM_H_POPUP, FM_N(FM_H_POPUP));
     FmMsgView m = { from, true, fmAge(_rtc->getCurrentTime(), _entry.timestamp), 0, 0,
                     fmMessageBody(_entry.msg, _entry.from_name) };
@@ -1211,8 +1221,9 @@ public:
   bool handleInput(char c) override {
     // one button: press = close, hold = reply (via handleLongPress -> KEY_ENTER)
     // joystick: OK = reply (close if the sender is unknown), Back = close
-    if (c == KEY_ENTER && _has_entry && _entry.has_key) {
-      _task->replyTo(_entry.key, _entry.from_name, nullptr);   // afterwards back to the home screen
+    if (c == KEY_ENTER && _has_entry && (_entry.ch_idx >= 0 || _entry.has_key)) {   // afterwards back to the home screen
+      if (_entry.ch_idx >= 0) _task->replyToChannel((uint8_t)_entry.ch_idx, nullptr);
+      else _task->replyTo(_entry.key, _entry.from_name, nullptr);
       return true;
     }
     if (c == KEY_NEXT || c == KEY_BACK || c == KEY_ENTER) {
@@ -1232,6 +1243,7 @@ class MsgComposeScreen : public UIScreen {
   UIScreen* _channel_select;  // accessible for ChannelSelectScreen::setCompose() (set in constructor)
   uint8_t   _channel_idx;
   bool      _direct = false;          // 2.4: direct message to a favourite instead of a channel
+  bool      _reply = false;           // 2.4: answer from the messages: afterwards back there
   uint8_t   _dm_key[PUB_KEY_SIZE];
   char      _dm_name[33];
 
@@ -1262,7 +1274,7 @@ class MsgComposeScreen : public UIScreen {
     } else {
       _task->showAlert("Send failed!", 2000);
     }
-    _task->gotoMsgFilter();
+    if (_reply) _task->returnFromDirect(); else _task->gotoMsgFilter();
   }
 
 public:
@@ -1272,9 +1284,15 @@ public:
     _text[0] = 0;
   }
 
+  void resetChannelReply(uint8_t channel_idx) {
+    reset(channel_idx);
+    _reply = true;
+  }
+
   void resetDirect(const uint8_t* pub_key, const char* name) {
     reset(0);
     _direct = true;
+    _reply = true;
     memcpy(_dm_key, pub_key, PUB_KEY_SIZE);
     strncpy(_dm_name, name, sizeof(_dm_name) - 1);
     _dm_name[sizeof(_dm_name) - 1] = 0;
@@ -1282,6 +1300,7 @@ public:
 
   void reset(uint8_t channel_idx) {
     _direct = false;
+    _reply = false;
     _channel_idx = channel_idx;
     _text[0] = 0;
     _text_len = 0;
@@ -1342,7 +1361,7 @@ public:
       return true;
     }
     // Back key = cancel, return to ChannelSelectScreen
-    if (c == KEY_BACK && _direct) {
+    if (c == KEY_BACK && _reply) {
       _task->returnFromDirect();
       return true;
     }
@@ -1598,12 +1617,19 @@ class QuickReplyScreen : public UIScreen {
   uint8_t _key[PUB_KEY_SIZE];
   char _name[33];
   int _sel = 0;
+  int _channel = -1;   // >= 0: answer goes to this channel instead of a direct message
 
 public:
   QuickReplyScreen(UITask* task, NodePrefs* prefs) : _task(task), _node_prefs(prefs) { _name[0] = 0; }
 
+  void openChannel(uint8_t channel_idx, const char* name) {
+    open(_key, name);
+    _channel = channel_idx;
+  }
+
   void open(const uint8_t* pub_key, const char* name) {
-    memcpy(_key, pub_key, PUB_KEY_SIZE);
+    _channel = -1;
+    if (pub_key != _key) memcpy(_key, pub_key, PUB_KEY_SIZE);
     strncpy(_name, name, sizeof(_name) - 1);
     _name[sizeof(_name) - 1] = 0;
     _sel = 0;
@@ -1635,7 +1661,11 @@ public:
     if (c == KEY_PREV || c == KEY_LEFT) { _task->returnFromDirect(); return true; }   // 2x = back
 #endif
     if (c == KEY_ENTER) {   // hold (one button) / OK (joystick) = send
-      if (_task->startDirectMessage(_key, fmQuickReply(_node_prefs->quick_reply_lang, _sel))) _task->notify(UIEventType::ack);
+      const char* text = fmQuickReply(_node_prefs->quick_reply_lang, _sel);
+      if (_channel >= 0) {   // channel: sent once, like a channel message from the keyboard
+        if (the_mesh.sendChannelMessage((uint8_t)_channel, text)) { _task->notify(UIEventType::ack); _task->showAlert("Sent!", 1500); }
+        else _task->showAlert("Send failed!", 2000);
+      } else if (_task->startDirectMessage(_key, text)) _task->notify(UIEventType::ack);
       else _task->showAlert("Still sending", 1500);
       _task->returnFromDirect();
       return true;
@@ -2002,10 +2032,9 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // store the message in the history.
   // addMessage() calls setUnreadCount(num_total) — _num_unread is set there.
   // newMsg() is only called while the app is NOT connected.
-  // 2.4: the sender's key makes a reply possible (channel messages: looked up by name, favourites only)
-  uint8_t key[FM_KEY_PREFIX];
-  if (!sender_key && is_favorite && fmContactKeyByName(from_name, key)) sender_key = key;
-  ((MsgHistoryScreen*) msg_history)->addMessage(path_len, from_name, text, is_favorite, channel_name, sender_key);
+  // 2.4: replies go back where the message came from (channel, or direct message to the sender)
+  int ch_idx = sender_key ? -1 : fmChannelIndexByName(channel_name);
+  ((MsgHistoryScreen*) msg_history)->addMessage(path_len, from_name, text, is_favorite, channel_name, sender_key, ch_idx);
 
   // Update online node cache — from_name is always the node name at this point
   // (channel messages: MyMesh resolves the sender name before calling newMsg)
@@ -2026,7 +2055,7 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // Dismissing deletes nothing - the message stays in the history.
   // Exception: if history or filter screen is already active → show alert only, no popup switch.
   if (is_favorite) {
-    ((FavPreviewScreen*) fav_preview)->setMessage(path_len, from_name, text, channel_name, sender_key);
+    ((FavPreviewScreen*) fav_preview)->setMessage(path_len, from_name, text, channel_name, sender_key, ch_idx);
     if (curr != msg_history && curr != msg_filter) {
       setCurrScreen(fav_preview);
     } else {
@@ -2440,6 +2469,22 @@ bool UITask::replyTo(const uint8_t* key_prefix, const char* name, UIScreen* back
   gotoComposeDirect(ci->id.pub_key, shown, back);
 #else
   gotoQuickReply(ci->id.pub_key, shown, back);
+#endif
+  return true;
+}
+
+bool UITask::replyToChannel(uint8_t channel_idx, UIScreen* back) {
+  ChannelDetails ch;
+  if (!the_mesh.getChannel(channel_idx, ch)) { showAlert("Channel not found", 1500); return false; }
+  char shown[33];
+  fmDisplayName(shown, sizeof(shown), ch.name);
+  _dm_return = back;
+#if UI_HAS_JOYSTICK
+  ((MsgComposeScreen*)msg_compose)->resetChannelReply(channel_idx);
+  setCurrScreen(msg_compose);
+#else
+  ((QuickReplyScreen*)quick_reply)->openChannel(channel_idx, shown);
+  setCurrScreen(quick_reply);
 #endif
   return true;
 }
