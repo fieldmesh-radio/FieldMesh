@@ -527,3 +527,25 @@ bool MyMesh::fmBlockChannelCmd(uint8_t channel_idx, const char* text, int len) {
   onChannelMessageRecv(ch.channel, fmLocalPacket(), getRTCClock()->getCurrentTimeUnique(), reply);
   return true;
 }
+
+// Direct message from the UI: one attempt (the retries like the app are in DmRetry.h, run by the UI).
+bool MyMesh::sendDirectMessageAttempt(const uint8_t* pub_key, uint32_t timestamp, uint8_t attempt, const char* text,
+                                      bool reset_path, uint32_t& expected_ack, uint32_t& est_timeout, bool& flood) {
+  ContactInfo* recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (recipient == NULL || text == NULL || text[0] == 0) return false;
+  if (reset_path) {
+    resetPathTo(*recipient);
+    dirty_contacts_expiry = futureMillis(5000);   // lazy contacts write, as CMD_RESET_PATH (LAZY_CONTACTS_WRITE_DELAY)
+  }
+  expected_ack = 0;
+  int result = sendMessage(*recipient, timestamp, attempt, text, expected_ack, est_timeout);
+  if (result == MSG_SEND_FAILED) return false;
+  flood = (result == MSG_SEND_SENT_FLOOD);
+  if (expected_ack) {   // same table as messages from the app (ACK handling, no retransmit of our ACK)
+    expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis();
+    expected_ack_table[next_ack_idx].ack = expected_ack;
+    expected_ack_table[next_ack_idx].contact = recipient;
+    next_ack_idx = (next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
+  }
+  return true;
+}

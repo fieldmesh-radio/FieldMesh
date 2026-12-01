@@ -368,6 +368,12 @@ public:
   // send channel message from UI (wrapper for sendGroupMessage, analogous to sendSOS)
   bool sendChannelMessage(uint8_t channel_idx, const char* text);
 
+  // send one attempt of a direct message written on the device (DmRetry.h drives the attempts).
+  // reset_path = forget the path first (last attempt as flood, like the app). The ACK goes into the
+  // expected ACK table like an app message. Returns false if the contact is unknown or no packet is free.
+  bool sendDirectMessageAttempt(const uint8_t* pub_key, uint32_t timestamp, uint8_t attempt, const char* text,
+                                bool reset_path, uint32_t& expected_ack, uint32_t& est_timeout, bool& flood);
+
   // favourite check for channel messages (extract sender name from text)
   bool isSenderFavorite(const char* text);
 
