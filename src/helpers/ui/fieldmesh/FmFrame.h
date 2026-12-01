@@ -99,13 +99,13 @@ FM_NOINLINE inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, in
     int lw = tri ? 5 : FmCanvas::textWidth(cf, lbl) - 1;
     int cw = lw + (f.large ? 6 : 4);
     if (cx + cw > end) break;
+    char buf[40];
+    fmFit(buf, sizeof(buf), tf, fmTr(h[i].text), end - (cx + cw + (f.large ? 4 : 3)));
+    if (!buf[0] || !strcmp(buf, "...")) break;   // no room for the word: leave out the chip too
     rfill(c, cx, cy, cw, ch);
     if (tri) { for (int r = 0; r < 3; r++) c.fill(cx + 2 + r, cy + 2 + r, 5 - 2 * r, 1, false); }
     else c.text(cf, cx + (f.large ? 3 : 2), cy + 1, lbl, false);
     cx += cw + (f.large ? 4 : 3);
-    char buf[40];
-    fmFit(buf, sizeof(buf), tf, fmTr(h[i].text), end - cx);
-    if (!buf[0] || !strcmp(buf, "...")) break;
     cx = c.text(tf, cx, top, buf) + (f.large ? 9 : 5);
   }
 }

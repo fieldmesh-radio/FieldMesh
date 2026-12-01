@@ -113,6 +113,7 @@ class UITask : public AbstractUITask {
   FmDmRetry _dm;
   uint8_t _dm_key[32];
   char _dm_text[72];
+  UIScreen* _dm_return = nullptr;   // screen to go back to after writing
   void dmLoop();
   UIScreen* sos_alert;      // SOS alarm screen (received)
   UIScreen* sos_send;       // SOS send screen
@@ -157,11 +158,15 @@ public:
   void gotoMsgFilter()     { setCurrScreen(msg_filter); }  // used by MsgComposeScreen::_doSend()
   void gotoGroupMenu()     { setCurrScreen(outdoor_menu); }
   void gotoFavList();      // impl. in .cpp (FavListScreen is not known in the header)
-  void returnToFavList()   { setCurrScreen(fav_list); }   // keeps the list position / details
-  void gotoQuickReply(const uint8_t* pub_key, const char* name);
+  // write a direct message (quick replies / keyboard), then go back to 'back' (nullptr = home)
+  void gotoQuickReply(const uint8_t* pub_key, const char* name, UIScreen* back);
 #if UI_HAS_JOYSTICK
-  void gotoComposeDirect(const uint8_t* pub_key, const char* name);
+  void gotoComposeDirect(const uint8_t* pub_key, const char* name, UIScreen* back);
 #endif
+  void returnFromDirect()  { setCurrScreen(_dm_return ? _dm_return : home); }
+  // reply to a favourite: opens quick replies (one button) or the keyboard (joystick)
+  bool replyTo(const uint8_t* key_prefix, const char* name, UIScreen* back);
+  void toggleOffGrid();   // 2.4: Radio page, long press
 
   // direct messages (2.4): start sending (false while another one is still being sent)
   bool startDirectMessage(const uint8_t* pub_key, const char* text);
@@ -226,7 +231,8 @@ public:
 
   // FieldMesh message handling (called from the listener methods above)
   void msgRead(int msgcount);
-  void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite = false, const char* channel_name = nullptr);
+  void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite = false, const char* channel_name = nullptr,
+              const uint8_t* sender_key = nullptr);
 
   // from AbstractUITask
   void notify(UIEventType t = UIEventType::none) override;
