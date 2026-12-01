@@ -203,8 +203,8 @@ static void fmFormatBw(char* out, size_t sz, float bw) {
 
 // message title: "Direct" for DMs, otherwise the channel name
 static void fmChannelTitle(char* out, size_t sz, const char* tag) {
-  if (strcmp(tag, "[DM]") == 0) snprintf(out, sz, "Direct");
-  else if (strcmp(tag, "[CH]") == 0) snprintf(out, sz, "Channel");
+  if (strcmp(tag, "[DM]") == 0) snprintf(out, sz, "%s", FM_T("Direct"));
+  else if (strcmp(tag, "[CH]") == 0) snprintf(out, sz, "%s", FM_T("Channel"));
   else fmDisplayName(out, sz, tag);
 }
 
@@ -1247,7 +1247,7 @@ public:
     char name[33] = "?", title[40];
     if (_direct) snprintf(name, sizeof(name), "%s", _dm_name);
     else if (the_mesh.getChannel(_channel_idx, ch)) fmDisplayName(name, sizeof(name), ch.name);
-    snprintf(title, sizeof(title), "To %s", name);
+    snprintf(title, sizeof(title), FM_T("To %s"), name);
     FmArea a = fmSubFrame(c, f, _task, title, nullptr, 0);
     fmDrawKeyboard(c, f, a, ROWS, 4, _row, _col, _text, 20);
     return 5000;   // redrawn after every key anyway
@@ -1464,7 +1464,7 @@ public:
           if (the_mesh.isOffGridActive()) {
             // show the region the off-grid frequency was chosen for
             char alert[24];
-            snprintf(alert, sizeof(alert), "Off-Grid on (%s)", offGridRegionLabel(the_mesh.getNodePrefs()->freq));
+            snprintf(alert, sizeof(alert), FM_T("Off-Grid on (%s)"), offGridRegionLabel(the_mesh.getNodePrefs()->freq));
             _task->showAlert(alert, 1000);
           }
           break;
@@ -1574,7 +1574,7 @@ public:
     FmCanvas c = fmBegin(display);
     FmFonts f = fmFontsFor(c);
     char title[40];
-    snprintf(title, sizeof(title), "To %s", _name);
+    snprintf(title, sizeof(title), FM_T("To %s"), _name);
     FmMenuItem items[FM_QUICK_REPLY_COUNT];
     for (int i = 0; i < FM_QUICK_REPLY_COUNT; i++)
       items[i] = { fmQuickReply(_node_prefs->quick_reply_lang, i), &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false, nullptr };
@@ -1644,7 +1644,7 @@ public:
     bool big = false;
     GpsCycle& gps = the_mesh.gpsCycle();
     if (!_sos.hasPos) {
-      snprintf(where, sizeof(where), "no position");
+      snprintf(where, sizeof(where), "%s", FM_T("no position"));
     } else if (gps.hasFreshFix()) {
       float d = calcDistance(gps.latitude() / 1000000.0, gps.longitude() / 1000000.0, _sos.lat, _sos.lon);
       fmDistance(where, sizeof(where), d < 0 ? 0 : (uint32_t)d);
@@ -2432,8 +2432,8 @@ void UITask::onACKRecv(uint32_t ack_crc) {
 const char* UITask::directMessageState(const uint8_t* pub_key, char* buf, size_t sz) const {
   if (_dm.state == FmDmRetry::IDLE || memcmp(pub_key, _dm_key, sizeof(_dm_key)) != 0) return nullptr;
   if (_dm.state == FmDmRetry::SENDING)
-    snprintf(buf, sz, "sending %d/%d%s", _dm.attempts, _dm.total, _dm.lastFlood ? " (flood)" : "");
-  else snprintf(buf, sz, "%s", _dm.state == FmDmRetry::DELIVERED ? "delivered" : "failed");
+    snprintf(buf, sz, FM_T("sending %d/%d%s"), _dm.attempts, _dm.total, _dm.lastFlood ? FM_T(" (flood)") : "");
+  else snprintf(buf, sz, "%s", _dm.state == FmDmRetry::DELIVERED ? FM_T("delivered") : FM_T("failed"));
   return buf;
 }
 

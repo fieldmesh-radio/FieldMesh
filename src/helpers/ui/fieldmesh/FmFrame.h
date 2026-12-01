@@ -94,7 +94,7 @@ FM_NOINLINE inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, in
   int cy = top + (th - ch > 0 ? (th - ch) / 2 : 0);
   int end = x + maxw, cx = x;
   for (int i = 0; i < n; i++) {
-    const char* lbl = fmKeyLabel(h[i].key);
+    const char* lbl = fmKeyLabel(h[i].key);   // marked FM_T in FmInput.h
     bool tri = h[i].key == FM_KEY_DOWN;
     int lw = tri ? 5 : FmCanvas::textWidth(cf, lbl) - 1;
     int cw = lw + (f.large ? 6 : 4);
@@ -104,7 +104,7 @@ FM_NOINLINE inline void hints(FmCanvas& c, const FmFonts& f, const FmHint* h, in
     else c.text(cf, cx + (f.large ? 3 : 2), cy + 1, lbl, false);
     cx += cw + (f.large ? 4 : 3);
     char buf[40];
-    fmFit(buf, sizeof(buf), tf, h[i].text, end - cx);
+    fmFit(buf, sizeof(buf), tf, fmTr(h[i].text), end - cx);
     if (!buf[0] || !strcmp(buf, "...")) break;
     cx = c.text(tf, cx, top, buf) + (f.large ? 9 : 5);
   }
@@ -138,7 +138,7 @@ FM_NOINLINE inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFra
     int tx = cx;
     if (s.sub) { c.icon(4, 7, fmIcon8_chevron_left, false); tx = 15; }
     int il = statusIcons(c, (s.sub ? W : cr + 3) - 2, 5, !inv, true, s.st);
-    textFit(c, *f.title, tx, 3, s.title ? s.title : "", il - tx - 4, !inv);
+    textFit(c, *f.title, tx, 3, s.title ? fmTr(s.title) : "", il - tx - 4, !inv);
     if (!inv) c.fill(cx - 1, hh - 1, cw + 2, 1);
     int bottom = H;
     if (s.nHints > 0) {
@@ -157,7 +157,7 @@ FM_NOINLINE inline FmArea fmDrawFrame(FmCanvas& c, const FmFonts& f, const FmFra
   if (s.sub) { c.icon(0, (hh - 8) / 2, fmIcon8_chevron_left, false); tx = 9; }
   int il = statusIcons(c, W - 1, (hh - 8) / 2 > 0 ? (hh - 8) / 2 : 0, !inv, false, s.st);
   bool dotsInHint = !s.sub && s.nPages > 1;
-  textFit(c, *f.title, tx, (hh - th + 1) / 2 > 0 ? (hh - th + 1) / 2 : 0, s.title ? s.title : "", il - tx - 3, !inv);
+  textFit(c, *f.title, tx, (hh - th + 1) / 2 > 0 ? (hh - th + 1) / 2 : 0, s.title ? fmTr(s.title) : "", il - tx - 3, !inv);
   if (!inv) c.fill(0, hh, W, 1);
   int bottom = H;
   if (s.nHints > 0 || dotsInHint) {
@@ -193,6 +193,7 @@ FM_NOINLINE inline void fmDrawCarousel(FmCanvas& c, const FmPageTab* pages, int 
 FM_NOINLINE inline void fmDrawToast(FmCanvas& c, const FmFonts& f, const char* msg) {
   using namespace fm;
   const FmFont& fid = f.large ? fmHelvB12 : *f.bold;
+  msg = fmTr(msg);
   int w = FmCanvas::textWidth(fid, msg) + (f.large ? 20 : 10), h = fid.lineHeight() + (f.large ? 10 : 5);
   if (w > c.width() - 4) w = c.width() - 4;
   int x = (c.width() - w + 1) / 2, y = (c.height() - h + 1) / 2;

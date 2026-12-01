@@ -13,6 +13,7 @@
 FM_NOINLINE inline void fmDrawEmpty(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmIcon& ic16, const FmIcon& ic8, const char* t) {
   using namespace fm;
   int cy = (a.y + a.b + 1) / 2, xc = a.x + a.w / 2;
+  t = fmTr(t);
   if (f.large) { c.icon(xc - 8, cy - 22, ic16); textCB(c, *f.body, a.x, a.w, cy, t); }
   else { c.icon(xc - 4, cy - 10, ic8); textCB(c, *f.body, a.x, a.w, cy, t); }
 }
@@ -31,8 +32,8 @@ namespace fm {
 FM_NOINLINE inline void modeChips(FmCanvas& c, const FmFont& fid, int x, int y, int h, int maxX, bool big, bool share, bool og) {
   struct Chip { const FmIcon* ic; const char* t; } chips[2];
   int n = 0;
-  if (share) chips[n++] = { &fmIcon8_fm_marker, "GPS share" };
-  if (og) chips[n++] = { &fmIcon8_signal, "Off-Grid" };
+  if (share) chips[n++] = { &fmIcon8_fm_marker, FM_T("GPS share") };
+  if (og) chips[n++] = { &fmIcon8_signal, FM_T("Off-Grid") };
   if (big) {   // small icon inside the chip only if all chips still fit
     int all = -5;
     for (int i = 0; i < n; i++) all += FmCanvas::textWidth(fid, chips[i].t) + 6 + 8 + 4 + 5;
@@ -67,22 +68,22 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
       c.text(vf, x + 5, y0 + th - vf.lineHeight() + 2, val);
       textR(c, cap, x + tw - 5, y0 + 6, label);
     };
-    if (v.appConn) tile(X, fmIcon16_bluetooth, "App", "on");
-    else tile(X, fmIcon16_envelope_closed, nStr, "new");
+    if (v.appConn) tile(X, fmIcon16_bluetooth, FM_T("App"), FM_T("on"));
+    else tile(X, fmIcon16_envelope_closed, nStr, FM_T("new"));
     snprintf(buf, sizeof(buf), "%d", v.online);
-    tile(X + tw + gap, fmIcon16_people, buf, "online");
+    tile(X + tw + gap, fmIcon16_people, buf, FM_T("online"));
     int y = y0 + th + gap;
     rrect(c, X, y, a.w, fh);
     c.icon(X + 5, y + 15, fmIcon16_star);
-    if (v.appConn) c.text(cap, X + 27, y + 15, "In the app");
+    if (v.appConn) c.text(cap, X + 27, y + 15, FM_T("In the app"));
     else if (fav) {
       char age[12], r[20];
-      snprintf(r, sizeof(r), "%s ago", fmAgeShort(age, sizeof(age), v.favAge));
+      snprintf(r, sizeof(r), FM_T("%s ago"), fmAgeShort(age, sizeof(age), v.favAge));
       int rw = FmCanvas::textWidth(cap, r);
       textFit(c, *f.bold, X + 27, y + 6, fav, a.w - 32 - rw - 6);
       textR(c, cap, R - 5, y + 8, r);
-      c.text(cap, X + 27, y + 23, "last favourite");
-    } else c.text(cap, X + 27, y + 15, "No favourite yet");
+      c.text(cap, X + 27, y + 23, FM_T("last favourite"));
+    } else c.text(cap, X + 27, y + 15, FM_T("No favourite yet"));
     modeChips(c, fmHelvB10, X, a.b - 15, 16, R, true, v.gpsShare, v.offgrid);
     return;
   }
@@ -90,14 +91,14 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
   int y = a.y;
   if (v.appConn) {
     c.icon(a.x, y + 2, fmIcon8_bluetooth);
-    c.text(*f.bold, a.x + 10, y, "App");
+    c.text(*f.bold, a.x + 10, y, FM_T("App"));
   } else {
     c.icon(a.x, y + 2, fmIcon8_envelope_closed);
     int x2 = c.text(*f.bold, a.x + 10, y, nStr);
-    c.text(*f.body, x2 + 3, y, "new");
+    c.text(*f.body, x2 + 3, y, FM_T("new"));
   }
   {
-    char full[20]; snprintf(buf, sizeof(buf), "%d", v.online); snprintf(full, sizeof(full), "%d online", v.online);
+    char full[20]; snprintf(buf, sizeof(buf), "%d", v.online); snprintf(full, sizeof(full), FM_T("%d online"), v.online);
     const char* t = FmCanvas::textWidth(*f.body, full) <= 64 - 11 ? full : buf;
     int tx = a.x + a.w - FmCanvas::textWidth(*f.body, t);
     c.icon(tx - 10, y + 2, fmIcon8_people); c.text(*f.body, tx, y, t);
@@ -110,7 +111,7 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
     int rw = FmCanvas::textWidth(*f.body, age);
     textFit(c, *f.body, a.x + 10, y, fav, a.w - 10 - rw - 4);
     textR(c, *f.body, a.x + a.w, y, age);
-  } else if (v.appConn) c.text(*f.body, a.x + 10, y, "connected");
+  } else if (v.appConn) c.text(*f.body, a.x + 10, y, FM_T("connected"));
   const int ch = 11;
   modeChips(c, *f.body, a.x, a.b - ch + 1, ch, a.x + a.w, false, v.gpsShare, v.offgrid);
 }
@@ -121,13 +122,13 @@ struct FmHeardRow { const char* name; uint32_t age; };
 FM_NOINLINE inline void fmDrawHeard(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmHeardRow* list, int n) {
   using namespace fm;
   char t[24], age[16];
-  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_people, fmIcon8_people, "Nobody heard yet"); return; }
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_people, fmIcon8_people, FM_T("Nobody heard yet")); return; }
   if (f.large) {   // two lines per node: dot (online), bold name, "heard 3 min ago"
     const int rh = 36; int y = a.y;
     for (int i = 0; i < n && y + 32 <= a.b; i++, y += rh) {
       disc(c, a.x + 4, y + 9, 4, list[i].age <= FM_ONLINE_SECS);
       textFit(c, *f.bold, a.x + 15, y + 1, list[i].name, a.w - 15);
-      snprintf(t, sizeof(t), "heard %s", fmAgeLong(age, sizeof(age), list[i].age));
+      snprintf(t, sizeof(t), FM_T("heard %s"), fmAgeLong(age, sizeof(age), list[i].age));
       c.text(*f.cap, a.x + 15, y + 18, t);
       if (i < n - 1 && y + rh + 32 <= a.b) dots(c, a.x, y + rh - 2, a.w);
     }
@@ -168,7 +169,7 @@ FM_NOINLINE inline const char* favDist(char* out, size_t sz, const FmFavRow& m, 
 FM_NOINLINE inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, bool ownFix) {
   using namespace fm;
   char dv[16], age[16], hp[12], sub[64], more[32];
-  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_star, fmIcon8_star, "No favourites yet"); return; }
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_star, fmIcon8_star, FM_T("No favourites yet")); return; }
   if (f.large) {
     const int rh = 36, maxRows = 4;
     int shown = n > maxRows ? maxRows - 1 : n, y = a.y;
@@ -182,11 +183,11 @@ FM_NOINLINE inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea&
       textFit(c, nf, a.x + 32, y + 1, m.name, a.w - 32 - dw - 6);
       if (d) textR(c, *f.bold, a.x + a.w, y + 1, d);
       fmAgeLong(age, sizeof(age), m.age); fmHops(hp, sizeof(hp), m.hops);
-      snprintf(sub, sizeof(sub), "%s%s%s%s", age, hp[0] ? " \xC2\xB7 " : "", hp, m.hasPos ? "" : " \xC2\xB7 no position");
+      snprintf(sub, sizeof(sub), "%s%s%s%s", age, hp[0] ? " \xC2\xB7 " : "", hp, m.hasPos ? "" : FM_T(" \xC2\xB7 no position"));
       textFit(c, *f.cap, a.x + 32, y + 17, sub, a.w - 32);
       if (i < n - 1) dots(c, a.x + 32, y + rh - 1, a.w - 32);
     }
-    if (shown < n) { snprintf(more, sizeof(more), "+%d more in the menu", n - shown); c.text(*f.cap, a.x + 32, y + 8, more); }
+    if (shown < n) { snprintf(more, sizeof(more), FM_T("+%d more in the menu"), n - shown); c.text(*f.cap, a.x + 32, y + 8, more); }
     return;
   }
   const int P = f.pitch + 1, rows = (a.b - a.y + 3) / P;
@@ -206,7 +207,7 @@ FM_NOINLINE inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea&
     textFit(c, *f.body, a.x + 8, y, m.name, a.w - 8 - rw - 4);
     textR(c, *f.body, a.x + a.w, y, r);
   }
-  if (shown < n) { snprintf(more, sizeof(more), "+%d more in the menu", n - shown); c.text(*f.body, a.x + 8, y, more); }
+  if (shown < n) { snprintf(more, sizeof(more), FM_T("+%d more in the menu"), n - shown); c.text(*f.body, a.x + 8, y, more); }
 }
 
 // "All favourites": one line per contact, selected line inverted
@@ -240,18 +241,18 @@ FM_NOINLINE inline void fmDrawFavInfo(FmCanvas& c, const FmFonts& f, const FmAre
   fmAgeLong(age, sizeof(age), m.age); fmHops(hp, sizeof(hp), m.hops);
   if (f.large) {
     int y = a.y;
-    const char* d = m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : "No own GPS fix") : "No position";
+    const char* d = m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : FM_T("No own GPS fix")) : FM_T("No position");
     bool bigv = m.hasPos && ownFix;
     c.text(bigv ? *f.big : *f.bold, a.x, y, d);
     y += bigv ? f.big->lineHeight() + 2 : 22;
     dots(c, a.x, y, a.w); y += 6;
     struct Row { const char* k; const char* v; } rows[4];
     int nr = 0;
-    snprintf(t, sizeof(t), "%s%s", age, on ? "" : " (offline)");
-    rows[nr++] = { "Last heard", t };
-    rows[nr++] = { "Path", hp[0] ? hp : "unknown" };
-    rows[nr++] = { "Position", m.pos ? m.pos : "none" };
-    if (m.dm) rows[nr++] = { "Your message", m.dm };
+    snprintf(t, sizeof(t), "%s%s", age, on ? "" : FM_T(" (offline)"));
+    rows[nr++] = { FM_T("Last heard"), t };
+    rows[nr++] = { FM_T("Path"), hp[0] ? hp : FM_T("unknown") };
+    rows[nr++] = { FM_T("Position"), m.pos ? m.pos : FM_T("none") };
+    if (m.dm) rows[nr++] = { FM_T("Your message"), m.dm };
     for (int i = 0; i < nr; i++) {
       if (y + 14 > a.b) break;
       c.text(*f.cap, a.x, y, rows[i].k);
@@ -261,11 +262,11 @@ FM_NOINLINE inline void fmDrawFavInfo(FmCanvas& c, const FmFonts& f, const FmAre
     return;
   }
   int y = a.y; const int P = f.pitch + 1;
-  c.text(*f.bold, a.x, y, m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : "no GPS fix") : "No position");
+  c.text(*f.bold, a.x, y, m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : FM_T("no GPS fix")) : FM_T("No position"));
   textR(c, *f.body, a.x + a.w, y, age); y += P;
-  snprintf(t, sizeof(t), "%s \xC2\xB7 %s", on ? "online" : "offline", hp[0] ? hp : "path unknown");
+  snprintf(t, sizeof(t), "%s \xC2\xB7 %s", on ? FM_T("online") : FM_T("offline"), hp[0] ? hp : FM_T("path unknown"));
   c.text(*f.body, a.x, y, t); y += P;
-  if (m.dm) { snprintf(t, sizeof(t), "Msg: %s", m.dm); textFit(c, *f.bold, a.x, y, t, a.w); }
+  if (m.dm) { snprintf(t, sizeof(t), FM_T("Msg: %s"), m.dm); textFit(c, *f.bold, a.x, y, t, a.w); }
   else if (m.pos) textFit(c, *f.body, a.x, y, m.pos, a.w);
 }
 
@@ -288,15 +289,15 @@ FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea&
     c.text(*f.body, x2 + 4, y + 12, "MHz");
     y += 32;
     if (r.offgrid) {
-      int w = FmCanvas::textWidth(fmHelvB10, "Off-Grid") + 8;
-      rfill(c, a.x, y, w, 15); c.text(fmHelvB10, a.x + 4, y + 1, "Off-Grid", false);
-    } else c.text(cap, a.x, y, "Normal network");
+      int w = FmCanvas::textWidth(fmHelvB10, FM_T("Off-Grid")) + 8;
+      rfill(c, a.x, y, w, 15); c.text(fmHelvB10, a.x + 4, y + 1, FM_T("Off-Grid"), false);
+    } else c.text(cap, a.x, y, FM_T("Normal network"));
     y += 20;
     const int gap = 4, tw = (a.w - 2 * gap) / 3, th = 34;
     char sf[8], cr[8];
     snprintf(sf, sizeof(sf), "%d", r.sf); snprintf(cr, sizeof(cr), "%d", r.cr);
     const char* vals[3] = { r.bw, sf, cr };
-    const char* labs[3] = { "BW kHz", "SF", "CR" };
+    const char* labs[3] = { FM_T("BW kHz"), "SF", "CR" };
     for (int i = 0; i < 3; i++) {
       int x = a.x + i * (tw + gap);
       rrect(c, x, y, tw, th);
@@ -305,14 +306,14 @@ FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea&
     }
     y += th + 5;
     snprintf(t, sizeof(t), "%d dBm", r.txDbm);
-    c.text(cap, a.x, y + 1, "TX power"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    c.text(cap, a.x, y + 1, FM_T("TX power")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
     snprintf(t, sizeof(t), "%d dBm", r.noiseDbm);
-    c.text(cap, a.x, y + 1, "Noise floor"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    c.text(cap, a.x, y + 1, FM_T("Noise floor")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
     if (r.offgrid) {
       snprintf(t, sizeof(t), "%u", (unsigned)r.floodTx);
-      c.text(cap, a.x, y + 1, "Flood TX"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+      c.text(cap, a.x, y + 1, FM_T("Flood TX")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
       snprintf(t, sizeof(t), "%u", (unsigned)r.relaySkipped);
-      c.text(cap, a.x, y + 1, "Relay skipped"); textR(c, *f.bold, a.x + a.w, y - 1, t);
+      c.text(cap, a.x, y + 1, FM_T("Relay skipped")); textR(c, *f.bold, a.x + a.w, y - 1, t);
     }
     return;
   }
@@ -321,8 +322,8 @@ FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea&
   snprintf(t, sizeof(t), "BW %s", r.bw); textR(c, *f.body, a.x + a.w, y, t); y += P;
   snprintf(t, sizeof(t), "SF %d  CR %d", r.sf, r.cr); c.text(*f.body, a.x, y, t);
   snprintf(t, sizeof(t), "%d dBm", r.txDbm); textR(c, *f.body, a.x + a.w, y, t); y += P;
-  snprintf(t, sizeof(t), "Noise %d dBm", r.noiseDbm); c.text(*f.body, a.x, y, t);
-  if (r.offgrid) { snprintf(t, sizeof(t), "Skip %u", (unsigned)r.relaySkipped); textR(c, *f.body, a.x + a.w, y, t); }
+  snprintf(t, sizeof(t), FM_T("Noise %d dBm"), r.noiseDbm); c.text(*f.body, a.x, y, t);
+  if (r.offgrid) { snprintf(t, sizeof(t), FM_T("Skip %u"), (unsigned)r.relaySkipped); textR(c, *f.body, a.x + a.w, y, t); }
 }
 
 // ---------------------------------------------------------------- GPS
@@ -338,20 +339,20 @@ FM_NOINLINE inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a
   using namespace fm;
   static const char* dash = "---";
   char t[48];
-  if (!g.on) { fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, "GPS is off"); return; }
+  if (!g.on) { fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, FM_T("GPS is off")); return; }
   if (f.large) {
     const FmFont& cap = *f.cap;
     int y = a.y;
     gpsRing(c, a.x + 10, y + 10, 10, g.fix);
-    c.text(*f.bold, a.x + 27, y + 2, g.fix ? "Position fixed" : "Searching...");
+    c.text(*f.bold, a.x + 27, y + 2, g.fix ? FM_T("Position fixed") : FM_T("Searching..."));
     y += 28;
-    c.text(cap, a.x, y, "Position"); y += 15;
+    c.text(cap, a.x, y, FM_T("Position")); y += 15;
     c.text(*f.title, a.x, y, g.fix ? g.lat : dash); y += 20;
     c.text(*f.title, a.x, y, g.fix ? g.lon : dash); y += 27;
     const int gap = 5, tw = (a.w - gap) / 2, th = 34;
     char s[8]; snprintf(s, sizeof(s), "%d", g.sats);
     const char* vals[2] = { g.fix ? s : dash, g.fix ? g.alt : dash };
-    const char* labs[2] = { "satellites", "altitude" };
+    const char* labs[2] = { FM_T("satellites"), FM_T("altitude") };
     for (int i = 0; i < 2; i++) {
       int x = a.x + i * (tw + gap);
       rrect(c, x, y, tw, th);
@@ -362,12 +363,12 @@ FM_NOINLINE inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a
   }
   const int P = f.pitch + 1; int y = a.y;
   gpsRing(c, a.x + 4, y + 5, 4, g.fix);
-  c.text(*f.bold, a.x + 11, y, g.fix ? "Fixed" : "Searching...");
-  if (g.fix) snprintf(t, sizeof(t), "%d sat", g.sats); else snprintf(t, sizeof(t), "--- sat");
+  c.text(*f.bold, a.x + 11, y, g.fix ? FM_T("Fixed") : FM_T("Searching..."));
+  if (g.fix) snprintf(t, sizeof(t), FM_T("%d sat"), g.sats); else snprintf(t, sizeof(t), "%s", FM_T("--- sat"));
   textR(c, *f.body, a.x + a.w, y, t); y += P;
-  if (g.fix) snprintf(t, sizeof(t), "%s  %s", g.lat, g.lon); else snprintf(t, sizeof(t), "Position ---");
+  if (g.fix) snprintf(t, sizeof(t), "%s  %s", g.lat, g.lon); else snprintf(t, sizeof(t), "%s", FM_T("Position ---"));
   textFit(c, *f.body, a.x, y, t, a.w); y += P;
-  snprintf(t, sizeof(t), "Alt %s", g.fix ? g.alt : dash);
+  snprintf(t, sizeof(t), FM_T("Alt %s"), g.fix ? g.alt : dash);
   c.text(*f.body, a.x, y, t);
 }
 
@@ -386,8 +387,8 @@ FM_NOINLINE inline const char* snrTxt(char* out, size_t sz, float v) {
 FM_NOINLINE inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRepeaterRow* list, int n, bool searched) {
   using namespace fm;
   char o[12], in[12], t[48];
-  if (!searched) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "No search yet"); return; }
-  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "No repeater answered"); return; }
+  if (!searched) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, FM_T("No search yet")); return; }
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, FM_T("No repeater answered")); return; }
   if (f.large) {
     const int rh = 36; int y = a.y;
     for (int i = 0; i < n && y + 32 <= a.b; i++, y += rh) {
@@ -395,8 +396,8 @@ FM_NOINLINE inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmA
       bars(c, a.x, y + 13, snrBars(r.snrIn < r.snrOut ? r.snrIn : r.snrOut), true);
       textFit(c, *f.bold, a.x + 22, y + 1, r.name, a.w - 22);
       snrTxt(o, sizeof(o), r.snrOut); snrTxt(in, sizeof(in), r.snrIn);
-      snprintf(t, sizeof(t), "SNR out %s \xC2\xB7 in %s", o, in);
-      if (FmCanvas::textWidth(*f.cap, t) > a.w - 22) snprintf(t, sizeof(t), "out %s \xC2\xB7 in %s", o, in);
+      snprintf(t, sizeof(t), FM_T("SNR out %s \xC2\xB7 in %s"), o, in);
+      if (FmCanvas::textWidth(*f.cap, t) > a.w - 22) snprintf(t, sizeof(t), FM_T("out %s \xC2\xB7 in %s"), o, in);
       textFit(c, *f.cap, a.x + 22, y + 17, t, a.w - 22);
       if (i < n - 1 && y + rh + 32 <= a.b) dots(c, a.x + 22, y + rh - 1, a.w - 22);
     }
@@ -422,8 +423,8 @@ FM_NOINLINE inline void fmDrawSosPage(FmCanvas& c, const FmFonts& f, const FmAre
   if (f.large) {
     warnIcon(c, cx - 28, a.y + 6, 56);
     textCB(c, *f.big, a.x, a.w, a.y + 68, "SOS");
-    textCB(c, *f.cap, a.x, a.w, a.y + 108, "Emergency call to the");
-    textCB(c, *f.cap, a.x, a.w, a.y + 122, "SOS channel");
+    textCB(c, *f.cap, a.x, a.w, a.y + 108, FM_T("Emergency call to the"));
+    textCB(c, *f.cap, a.x, a.w, a.y + 122, FM_T("SOS channel"));
   } else {
     int cy = (a.y + a.b + 1) / 2;
     warnIcon(c, 30, cy - 9, 18);
@@ -438,21 +439,21 @@ FM_NOINLINE inline void fmDrawSosSend(FmCanvas& c, const FmFonts& f, const FmAre
   if (f.large) {
     warnIcon(c, cx - 24, a.y + 4, 48);
     if (!confirm) {
-      textCB(c, *f.bold, a.x, a.w, a.y + 62, "Emergency call");
-      textCB(c, *f.cap, a.x, a.w, a.y + 82, ownFix ? "with your position" : "no GPS fix: without position");
-      textCB(c, *f.cap, a.x, a.w, a.y + 96, "and battery level");
+      textCB(c, *f.bold, a.x, a.w, a.y + 62, FM_T("Emergency call"));
+      textCB(c, *f.cap, a.x, a.w, a.y + 82, ownFix ? FM_T("with your position") : FM_T("no GPS fix: without position"));
+      textCB(c, *f.cap, a.x, a.w, a.y + 96, FM_T("and battery level"));
     } else {
-      textCB(c, *f.big, a.x, a.w, a.y + 58, "Sure?");
-      textCB(c, *f.cap, a.x, a.w, a.y + 96, "Everyone in the SOS channel");
-      textCB(c, *f.cap, a.x, a.w, a.y + 110, "will be alarmed.");
+      textCB(c, *f.big, a.x, a.w, a.y + 58, FM_T("Sure?"));
+      textCB(c, *f.cap, a.x, a.w, a.y + 96, FM_T("Everyone in the SOS channel"));
+      textCB(c, *f.cap, a.x, a.w, a.y + 110, FM_T("will be alarmed."));
     }
     return;
   }
   warnIcon(c, a.x + 2, cy - 9, 16);
   if (!confirm) {
-    c.text(*f.bold, a.x + 24, cy - 11, "Emergency call");
-    c.text(*f.body, a.x + 24, cy - 1, ownFix ? "with position" : "no GPS fix");
-  } else c.text(*f.big, a.x + 24, cy - 9, "Sure?");
+    c.text(*f.bold, a.x + 24, cy - 11, FM_T("Emergency call"));
+    c.text(*f.body, a.x + 24, cy - 1, ownFix ? FM_T("with position") : FM_T("no GPS fix"));
+  } else c.text(*f.big, a.x + 24, cy - 9, FM_T("Sure?"));
 }
 
 // Incoming SOS: whole screen inverted. where = distance (own fresh fix), coordinates, or "no position".
@@ -468,22 +469,22 @@ FM_NOINLINE inline void fmDrawSosAlarm(FmCanvas& c, const FmFonts& f, const char
     textC(c, nf, W / 2, 106, fmFit(t, sizeof(t), nf, name, W - 12), false);
     const FmFont& wf = whereBig ? *f.title : *f.body;
     textC(c, wf, W / 2, 128, fmFit(t, sizeof(t), wf, where, W - 12), false);
-    if (battPct >= 0) { snprintf(b, sizeof(b), "battery %d%%", battPct); textC(c, *f.small, W / 2, 150, b, false); }
-    const char* key = joystick ? "OK" : "HOLD";
-    int hw = FmCanvas::textWidth(fmHelvB10, key) + 8, tw = FmCanvas::textWidth(*f.small, "dismiss");
+    if (battPct >= 0) { snprintf(b, sizeof(b), FM_T("battery %d%%"), battPct); textC(c, *f.small, W / 2, 150, b, false); }
+    const char* key = joystick ? FM_T("OK") : FM_T("HOLD");
+    int hw = FmCanvas::textWidth(fmHelvB10, key) + 8, tw = FmCanvas::textWidth(*f.small, FM_T("dismiss"));
     int x0 = (W - hw - 5 - tw) / 2;
     rfill(c, x0, 176, hw, 15, false); c.text(fmHelvB10, x0 + 4, 177, key, true);
-    c.text(*f.small, x0 + hw + 5, 176, "dismiss", false);
+    c.text(*f.small, x0 + hw + 5, 176, FM_T("dismiss"), false);
     return;
   }
   warnIcon(c, 3, 4, 16, false);
   c.text(*f.big, 24, 2, "SOS", false);
   b[0] = 0;
-  if (battPct >= 0) snprintf(b, sizeof(b), "bat %d%%", battPct);
+  if (battPct >= 0) snprintf(b, sizeof(b), FM_T("bat %d%%"), battPct);
   textFit(c, *f.bold, 3, 22, name, W - 9 - FmCanvas::textWidth(*f.body, b), false);
   if (b[0]) textR(c, *f.body, W - 3, 22, b, false);
   textFit(c, *f.body, 3, 34, where, W - 6, false);
-  c.text(*f.body, 3, 52, joystick ? "OK: dismiss" : "HOLD: dismiss", false);
+  c.text(*f.body, 3, 52, joystick ? FM_T("OK: dismiss") : FM_T("HOLD: dismiss"), false);
 }
 
 // ---------------------------------------------------------------- menus
@@ -524,14 +525,14 @@ FM_NOINLINE inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& 
       }
       if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 31, cy - 6, 28, 14, it.on, v); right = a.x + a.w - 31; }
       if (it.kind == FM_MENU_VALUE && it.value) { right = textR(c, *f.bold, a.x + a.w - 3, cy - 8, it.value, v) - FmCanvas::textWidth(*f.bold, it.value); }
-      textFit(c, *f.body, a.x + 26, cy - 8, it.text, right - a.x - 26 - 4, v);
+      textFit(c, *f.body, a.x + 26, cy - 8, fmTr(it.text), right - a.x - 26 - 4, v);
     } else {
       int ty = y - 1, right = a.x + a.w;
       if (it.icon8) c.icon(a.x + 1, ty + 2, *it.icon8, v);
       if (it.kind == FM_MENU_COUNT) { textR(c, *f.bold, a.x + a.w - 2, ty, cnt, v); right = a.x + a.w - 2 - FmCanvas::textWidth(*f.bold, cnt); }
       if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 17, ty + 2, 15, 8, it.on, v); right = a.x + a.w - 17; }
       if (it.kind == FM_MENU_VALUE && it.value) { textR(c, *f.bold, a.x + a.w - 2, ty, it.value, v); right = a.x + a.w - 2 - FmCanvas::textWidth(*f.bold, it.value); }
-      textFit(c, *f.body, a.x + 12, ty, it.text, right - a.x - 12 - 3, v);
+      textFit(c, *f.body, a.x + 12, ty, fmTr(it.text), right - a.x - 12 - 3, v);
     }
   }
 }
@@ -558,7 +559,7 @@ FM_NOINLINE inline int fmDrawMessage(FmCanvas& c, const FmFonts& f, const FmArea
   if (m.total > 0) {
     fmCount99(cnt, sizeof(cnt), m.total);
     snprintf(meta, sizeof(meta), big ? "%s ago  %d/%s" : "%s  %d/%s", age, m.idx + 1, cnt);
-  } else snprintf(meta, sizeof(meta), big ? "%s ago" : "%s", age);
+  } else snprintf(meta, sizeof(meta), big ? FM_T("%s ago") : "%s", age);
   textFit(c, *f.bold, nx, y, m.from, a.x + a.w - nx - FmCanvas::textWidth(*f.small, meta) - 4);
   textR(c, *f.small, a.x + a.w, y + (big ? 1 : 0), meta);
   y += big ? P + 3 : P;
@@ -666,7 +667,7 @@ struct FmRepView {
 namespace fm {
 FM_NOINLINE inline int repSwitch(FmCanvas& c, const FmFonts& f, const FmArea& a, int y, bool on, const char* detail) {
   toggleSw(c, a.x, y + 1, 17, 9, on);
-  int x2 = c.text(*f.bold, a.x + 21, y, on ? "On" : "Off");
+  int x2 = c.text(*f.bold, a.x + 21, y, on ? FM_T("On") : FM_T("Off"));
   if (detail && detail[0]) textFit(c, *f.body, x2 + 5, y, detail, a.x + a.w - x2 - 5);
   return y + f.pitch + 2;
 }
@@ -680,50 +681,50 @@ FM_NOINLINE inline void fmDrawRepeaterPage(FmCanvas& c, const FmFonts& f, const 
   switch (page) {
     case FM_REP_STATUS: {
       int x2 = c.text(*f.bold, a.x, y, v.freq); c.text(*f.body, x2 + 3, y, "MHz");
-      textR(c, *f.body, a.x + a.w, y, v.offgrid ? "Off-Grid" : "Normal"); y += P;
+      textR(c, *f.body, a.x + a.w, y, v.offgrid ? FM_T("Off-Grid") : FM_T("Normal")); y += P;
       snprintf(t, sizeof(t), "SF %d  CR %d", v.sf, v.cr); c.text(*f.body, a.x, y, t);
       snprintf(t, sizeof(t), "BW %s", v.bw); textR(c, *f.body, a.x + a.w, y, t);
       break;
     }
     case FM_REP_OFFGRID:
       y = repSwitch(c, f, a, y, v.offgrid, nullptr);
-      if (v.offgrid) snprintf(t, sizeof(t), "%s %s MHz", v.region, v.freq); else snprintf(t, sizeof(t), "now %s MHz", v.freq);
+      if (v.offgrid) snprintf(t, sizeof(t), "%s %s MHz", v.region, v.freq); else snprintf(t, sizeof(t), FM_T("now %s MHz"), v.freq);
       c.text(*f.body, a.x, y, t);
       break;
     case FM_REP_ROOM:
       y = repSwitch(c, f, a, y, v.room, nullptr);
       if (v.room) {
         textFit(c, *f.body, a.x, y, v.roomName, a.w); y += P;
-        snprintf(t, sizeof(t), "%d clients", v.clients); c.text(*f.body, a.x, y, t);
-        snprintf(t, sizeof(t), "%d posts", v.posts); textR(c, *f.body, a.x + a.w, y, t);
+        snprintf(t, sizeof(t), FM_T("%d clients"), v.clients); c.text(*f.body, a.x, y, t);
+        snprintf(t, sizeof(t), FM_T("%d posts"), v.posts); textR(c, *f.body, a.x + a.w, y, t);
       }
       break;
     case FM_REP_RESET:
       if (v.resetArmed) {   // second hold within 5 s: make it unmistakable
         rfill(c, a.x, y - 1, a.w, a.b - a.y + 3);
         warnIcon(c, a.x + 3, y + 3, 16, false);
-        c.text(*f.bold, a.x + 24, y + 1, "Hold again", false);
-        c.text(*f.body, a.x + 24, y + 12, "to RESET the room", false);
+        c.text(*f.bold, a.x + 24, y + 1, FM_T("Hold again"), false);
+        c.text(*f.body, a.x + 24, y + 12, FM_T("to RESET the room"), false);
       } else {
         c.icon(a.x, y + 2, fmIcon8_trash);
-        c.text(*f.body, a.x + 11, y, "Deletes posts, users"); y += P;
-        c.text(*f.body, a.x + 11, y, "and password."); y += P;
-        c.text(*f.body, a.x + 11, y, "The name stays.");
+        c.text(*f.body, a.x + 11, y, FM_T("Deletes posts, users")); y += P;
+        c.text(*f.body, a.x + 11, y, FM_T("and password.")); y += P;
+        c.text(*f.body, a.x + 11, y, FM_T("The name stays."));
       }
       break;
     case FM_REP_WIFI:
-      y = repSwitch(c, f, a, y, v.wifi, v.wifi ? "" : "dashboard off");
+      y = repSwitch(c, f, a, y, v.wifi, v.wifi ? "" : FM_T("dashboard off"));
       if (v.wifi) {
         textFit(c, *f.body, a.x, y, v.ssid, a.w); y += P;
         c.text(*f.body, a.x, y, "192.168.4.1");
-        snprintf(t, sizeof(t), "%d %s", v.phones, v.phones == 1 ? "phone" : "phones"); textR(c, *f.body, a.x + a.w, y, t);
+        snprintf(t, sizeof(t), FM_T("%d %s"), v.phones, v.phones == 1 ? FM_T("phone") : FM_T("phones")); textR(c, *f.body, a.x + a.w, y, t);
       }
       break;
     case FM_REP_POWER: {
       int cy = (a.y + a.b + 1) / 2;
       c.icon(a.x + 2, cy - 8, fmIcon16_fm_power);
-      c.text(*f.bold, a.x + 24, cy - 10, "Turn off");
-      c.text(*f.body, a.x + 24, cy, "the repeater");
+      c.text(*f.bold, a.x + 24, cy - 10, FM_T("Turn off"));
+      c.text(*f.body, a.x + 24, cy, FM_T("the repeater"));
       break;
     }
   }

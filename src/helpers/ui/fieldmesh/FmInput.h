@@ -6,6 +6,7 @@
 //                                      (advert, SOS, settings), BACK = back, down = next
 
 #include <stdint.h>
+#include "FmTr.h"
 
 enum FmKey : uint8_t { FM_KEY_PRESS, FM_KEY_OK, FM_KEY_HOLD, FM_KEY_2X, FM_KEY_DOWN, FM_KEY_BACK };
 
@@ -19,12 +20,12 @@ struct FmHint {
 // chip label of a key
 inline const char* fmKeyLabel(FmKey k) {
   switch (k) {
-    case FM_KEY_PRESS: return "PRESS";
-    case FM_KEY_OK:    return "OK";
-    case FM_KEY_HOLD:  return "HOLD";
-    case FM_KEY_2X:    return "2X";
+    case FM_KEY_PRESS: return FM_T("PRESS");
+    case FM_KEY_OK:    return FM_T("OK");
+    case FM_KEY_HOLD:  return FM_T("HOLD");
+    case FM_KEY_2X:    return FM_T("2X");
     case FM_KEY_DOWN:  return "";   // drawn as a small triangle
-    case FM_KEY_BACK:  return "BACK";
+    case FM_KEY_BACK:  return FM_T("BACK");
   }
   return "";
 }

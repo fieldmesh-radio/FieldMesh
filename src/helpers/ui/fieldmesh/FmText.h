@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "FmCanvas.h"
+#include "FmTr.h"
 
 // Copy 'in' (UTF-8) to 'out' keeping only characters the fonts can draw (Latin-1), collapsing runs of
 // spaces and trimming. If nothing is left and a key is given, the first 4 key bytes as 8 hex digits.
@@ -106,19 +107,19 @@ FM_NOINLINE inline int fmWrap(const FmFont& f, const char* s, int maxw, FmLine* 
 
 // "59s", "3m", "2h", "5d" (as the firmware lists show it)
 FM_NOINLINE inline const char* fmAgeShort(char* out, size_t outsz, uint32_t secs) {
-  if (secs < 60) snprintf(out, outsz, "%us", (unsigned)secs);
-  else if (secs < 3600) snprintf(out, outsz, "%um", (unsigned)(secs / 60));
-  else if (secs < 86400) snprintf(out, outsz, "%uh", (unsigned)(secs / 3600));
-  else snprintf(out, outsz, "%ud", (unsigned)(secs / 86400));
+  if (secs < 60) snprintf(out, outsz, FM_T("%us"), (unsigned)secs);
+  else if (secs < 3600) snprintf(out, outsz, FM_T("%um"), (unsigned)(secs / 60));
+  else if (secs < 86400) snprintf(out, outsz, FM_T("%uh"), (unsigned)(secs / 3600));
+  else snprintf(out, outsz, FM_T("%ud"), (unsigned)(secs / 86400));
   return out;
 }
 
 // "59 s ago", "3 min ago", "2 h ago", "1 day ago", "5 days ago"
 FM_NOINLINE inline const char* fmAgeLong(char* out, size_t outsz, uint32_t secs) {
-  if (secs < 60) snprintf(out, outsz, "%u s ago", (unsigned)secs);
-  else if (secs < 3600) snprintf(out, outsz, "%u min ago", (unsigned)(secs / 60));
-  else if (secs < 86400) snprintf(out, outsz, "%u h ago", (unsigned)(secs / 3600));
-  else { unsigned d = secs / 86400; snprintf(out, outsz, "%u %s ago", d, d == 1 ? "day" : "days"); }
+  if (secs < 60) snprintf(out, outsz, FM_T("%u s ago"), (unsigned)secs);
+  else if (secs < 3600) snprintf(out, outsz, FM_T("%u min ago"), (unsigned)(secs / 60));
+  else if (secs < 86400) snprintf(out, outsz, FM_T("%u h ago"), (unsigned)(secs / 3600));
+  else { unsigned d = secs / 86400; snprintf(out, outsz, FM_T("%u %s ago"), d, d == 1 ? FM_T("day") : FM_T("days")); }
   return out;
 }
 
@@ -130,8 +131,8 @@ FM_NOINLINE inline const char* fmCount99(char* out, size_t outsz, int n) {
 // "direct", "1 hop", "3 hops", "" (unknown)
 FM_NOINLINE inline const char* fmHops(char* out, size_t outsz, int hops) {
   if (hops < 0) out[0] = 0;
-  else if (hops == 0) snprintf(out, outsz, "direct");
-  else snprintf(out, outsz, "%d %s", hops, hops == 1 ? "hop" : "hops");
+  else if (hops == 0) snprintf(out, outsz, "%s", FM_T("direct"));
+  else snprintf(out, outsz, FM_T("%d %s"), hops, hops == 1 ? FM_T("hop") : FM_T("hops"));
   return out;
 }
 
