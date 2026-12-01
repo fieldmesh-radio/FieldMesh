@@ -42,6 +42,7 @@ FONTS = [
     ('fmHelvB12', 'helvB12', LATIN1),
     ('fmHelvB14', 'helvB14', LATIN1),
     ('fmHelvB24', 'helvB24', DIGITS_ETC),
+    ('fmTomThumb', 'tom-thumb', LATIN1),   # 3x5 key labels on the OLED hint chips (MIT, Robey Pointer)
 ]
 
 # Open Iconic names (8 px from open_iconic_all_1x, 16 px from open_iconic_all_2x)
@@ -205,11 +206,14 @@ def gen_fonts(bdf_dir):
            '//   any purpose and without fee is hereby granted, provided that the above copyright notices appear',
            '//   in all copies and that both those copyright notices and this permission notice appear in',
            '//   supporting documentation (see THIRD_PARTY_NOTICES.md).',
+           '// Tom Thumb: Copyright 1999 Brian J. Swetland, 2015 Robey Pointer, MIT license.',
            '#pragma once', '', '#include "FmFont.h"', '']
     total = 0
     for cname, src, codes in FONTS:
         g, p = parse_bdf(os.path.join(bdf_dir, src + '.bdf'), set(codes))
-        real_asc = max(gl['h'] + gl['yo'] for gl in g.values())
+        # line box from the full Latin-1 set, so a subset font (helvB24) keeps the same metrics
+        gfull, _ = parse_bdf(os.path.join(bdf_dir, src + '.bdf'), set(range(32, 256)))
+        real_asc = max(gl['h'] + gl['yo'] for gl in gfull.values())
         ascent = min(p.get('ascent', real_asc), real_asc)
         descent = p.get('descent', 0)
         bits, table, index = [], [], [0xFF] * 224

@@ -1,0 +1,641 @@
+#pragma once
+// FieldMesh UI: content of the companion pages and screens (header-only, host-testable).
+// Every function draws into the content area returned by fmDrawFrame() from a small view struct, so
+// the UI code only collects data and the drawing can be checked on the host (test/test_fieldmesh_ui).
+// Layouts follow the clickable prototype (claude/uiproto, decisions in PLAN_v2.4.md).
+// Names passed in must already be display names (fmDisplayName: Latin-1 only, key fallback).
+
+#include "FmFrame.h"
+
+#define FM_ONLINE_SECS 1800   // "online" = heard within 30 min (same window as the Start page counter)
+
+// ---------------------------------------------------------------- empty state
+inline void fmDrawEmpty(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmIcon& ic16, const FmIcon& ic8, const char* t) {
+  using namespace fm;
+  int cy = (a.y + a.b + 1) / 2, xc = a.x + a.w / 2;
+  if (f.large) { c.icon(xc - 8, cy - 22, ic16); textCB(c, *f.body, a.x, a.w, cy, t); }
+  else { c.icon(xc - 4, cy - 10, ic8); textCB(c, *f.body, a.x, a.w, cy, t); }
+}
+
+// ---------------------------------------------------------------- Start
+struct FmStartView {
+  bool appConn;            // app connected: messages and favourites live in the app
+  int unread;
+  int online;              // nodes heard within 30 min
+  const char* favName;     // latest favourite with a message, nullptr = none
+  uint32_t favAge;         // seconds
+  bool gpsShare, offgrid;
+};
+
+namespace fm {
+inline void modeChips(FmCanvas& c, const FmFont& fid, int x, int y, int h, int maxX, bool big, bool share, bool og) {
+  struct Chip { const FmIcon* ic; const char* t; } chips[2];
+  int n = 0;
+  if (share) chips[n++] = { &fmIcon8_fm_marker, "GPS share" };
+  if (og) chips[n++] = { &fmIcon8_signal, "Off-Grid" };
+  if (big) {   // small icon inside the chip only if all chips still fit
+    int all = -5;
+    for (int i = 0; i < n; i++) all += FmCanvas::textWidth(fid, chips[i].t) + 6 + 8 + 4 + 5;
+    if (all > maxX - x) big = false;
+  }
+  for (int i = 0; i < n; i++) {
+    int w = FmCanvas::textWidth(fid, chips[i].t) + (big ? 6 + 8 + 4 : 6);
+    if (x + w > maxX) break;
+    rfill(c, x, y, w, h);
+    int tx = x + 3;
+    if (big) { c.icon(x + 4, y + (h - 8) / 2, *chips[i].ic, false); tx = x + 4 + 8 + 3; }
+    c.text(fid, tx, y + (big ? 1 : 0), chips[i].t, false);
+    x += w + (big ? 5 : 3);
+  }
+}
+}  // namespace fm
+
+inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmStartView& v) {
+  using namespace fm;
+  char nStr[8], buf[24];
+  fmCount99(nStr, sizeof(nStr), v.unread);
+  const char* fav = v.appConn ? nullptr : v.favName;
+  if (f.large) {
+    const FmFont& cap = *f.cap;
+    const int X = a.x, R = a.x + a.w, gap = 5, tw = (a.w - gap) / 2, y0 = a.y;
+    const int fh = 46, free = a.b - 15 - 6 - y0;
+    const int th = free - fh - gap < 72 ? free - fh - gap : 72;
+    auto tile = [&](int x, const FmIcon& ic, const char* val, const char* label) {
+      rrect(c, x, y0, tw, th);
+      c.icon(x + 5, y0 + 5, ic);
+      const FmFont& vf = FmCanvas::textWidth(*f.big, val) <= tw - 10 ? *f.big : *f.title;
+      c.text(vf, x + 5, y0 + th - vf.lineHeight() + 2, val);
+      textR(c, cap, x + tw - 5, y0 + 6, label);
+    };
+    if (v.appConn) tile(X, fmIcon16_bluetooth, "App", "on");
+    else tile(X, fmIcon16_envelope_closed, nStr, "new");
+    snprintf(buf, sizeof(buf), "%d", v.online);
+    tile(X + tw + gap, fmIcon16_people, buf, "online");
+    int y = y0 + th + gap;
+    rrect(c, X, y, a.w, fh);
+    c.icon(X + 5, y + 15, fmIcon16_star);
+    if (v.appConn) c.text(cap, X + 27, y + 15, "In the app");
+    else if (fav) {
+      char age[12], r[20];
+      snprintf(r, sizeof(r), "%s ago", fmAgeShort(age, sizeof(age), v.favAge));
+      int rw = FmCanvas::textWidth(cap, r);
+      textFit(c, *f.bold, X + 27, y + 6, fav, a.w - 32 - rw - 6);
+      textR(c, cap, R - 5, y + 8, r);
+      c.text(cap, X + 27, y + 23, "last favourite");
+    } else c.text(cap, X + 27, y + 15, "No favourite yet");
+    modeChips(c, fmHelvB10, X, a.b - 15, 16, R, true, v.gpsShare, v.offgrid);
+    return;
+  }
+  // OLED: three lines; mode chips sit on the bottom edge of the content area
+  int y = a.y;
+  if (v.appConn) {
+    c.icon(a.x, y + 2, fmIcon8_bluetooth);
+    c.text(*f.bold, a.x + 10, y, "App");
+  } else {
+    c.icon(a.x, y + 2, fmIcon8_envelope_closed);
+    int x2 = c.text(*f.bold, a.x + 10, y, nStr);
+    c.text(*f.body, x2 + 3, y, "new");
+  }
+  {
+    char full[20]; snprintf(buf, sizeof(buf), "%d", v.online); snprintf(full, sizeof(full), "%d online", v.online);
+    const char* t = FmCanvas::textWidth(*f.body, full) <= 64 - 11 ? full : buf;
+    int tx = a.x + a.w - FmCanvas::textWidth(*f.body, t);
+    c.icon(tx - 10, y + 2, fmIcon8_people); c.text(*f.body, tx, y, t);
+  }
+  y += f.pitch + 1;
+  if (fav) {
+    char age[12];
+    c.icon(a.x, y + 2, fmIcon8_star);
+    fmAgeShort(age, sizeof(age), v.favAge);
+    int rw = FmCanvas::textWidth(*f.body, age);
+    textFit(c, *f.body, a.x + 10, y, fav, a.w - 10 - rw - 4);
+    textR(c, *f.body, a.x + a.w, y, age);
+  } else if (v.appConn) c.text(*f.body, a.x + 10, y, "connected");
+  const int ch = 11;
+  modeChips(c, *f.body, a.x, a.b - ch + 1, ch, a.x + a.w, false, v.gpsShare, v.offgrid);
+}
+
+// ---------------------------------------------------------------- Heard
+struct FmHeardRow { const char* name; uint32_t age; };
+
+inline void fmDrawHeard(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmHeardRow* list, int n) {
+  using namespace fm;
+  char t[24], age[16];
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_people, fmIcon8_people, "Nobody heard yet"); return; }
+  if (f.large) {   // two lines per node: dot (online), bold name, "heard 3 min ago"
+    const int rh = 36; int y = a.y;
+    for (int i = 0; i < n && y + 32 <= a.b; i++, y += rh) {
+      disc(c, a.x + 4, y + 9, 4, list[i].age <= FM_ONLINE_SECS);
+      textFit(c, *f.bold, a.x + 15, y + 1, list[i].name, a.w - 15);
+      snprintf(t, sizeof(t), "heard %s", fmAgeLong(age, sizeof(age), list[i].age));
+      c.text(*f.cap, a.x + 15, y + 18, t);
+      if (i < n - 1 && y + rh + 32 <= a.b) dots(c, a.x, y + rh - 2, a.w);
+    }
+    return;
+  }
+  int y = a.y;
+  for (int i = 0; i < n; i++) {
+    if (y + f.body->lineHeight() - 2 > a.b) break;
+    fmAgeShort(age, sizeof(age), list[i].age);
+    int rw = FmCanvas::textWidth(*f.body, age);
+    disc(c, a.x + 2, y + 5, 2, list[i].age <= FM_ONLINE_SECS);
+    textFit(c, *f.body, a.x + 8, y, list[i].name, a.w - 8 - rw - 4);
+    textR(c, *f.body, a.x + a.w, y, age);
+    y += f.pitch + 1;
+  }
+}
+
+// ---------------------------------------------------------------- Group (favourites)
+struct FmFavRow {
+  const char* name;
+  uint32_t age;
+  int hops;            // -1 = unknown
+  bool hasPos;         // the contact sent a position
+  uint32_t metres;     // distance (only meaningful with hasPos and an own fix)
+  const char* pos;     // "48.71301, 9.00211" or nullptr
+  const char* dm;      // state of the last direct message ("sending 2/5", "delivered" ...) or nullptr
+};
+
+namespace fm {
+// distance text: nullptr = contact has no position, "---" = no own fix
+inline const char* favDist(char* out, size_t sz, const FmFavRow& m, bool ownFix) {
+  if (!m.hasPos) return nullptr;
+  if (!ownFix) { snprintf(out, sz, "---"); return out; }
+  return fmDistance(out, sz, m.metres);
+}
+}  // namespace fm
+
+inline void fmDrawGroup(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, bool ownFix) {
+  using namespace fm;
+  char dv[16], age[16], hp[12], sub[64], more[32];
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_star, fmIcon8_star, "No favourites yet"); return; }
+  if (f.large) {
+    const int rh = 36, maxRows = 4;
+    int shown = n > maxRows ? maxRows - 1 : n, y = a.y;
+    for (int i = 0; i < shown; i++, y += rh) {
+      const FmFavRow& m = list[i];
+      bool on = m.age <= FM_ONLINE_SECS;
+      const char* d = favDist(dv, sizeof(dv), m, ownFix);
+      avatar(c, fmHelvB12, a.x + 13, y + 15, 13, m.name, on);
+      const FmFont& nf = on ? *f.bold : *f.body;
+      int dw = d ? FmCanvas::textWidth(*f.bold, d) : 0;
+      textFit(c, nf, a.x + 32, y + 1, m.name, a.w - 32 - dw - 6);
+      if (d) textR(c, *f.bold, a.x + a.w, y + 1, d);
+      fmAgeLong(age, sizeof(age), m.age); fmHops(hp, sizeof(hp), m.hops);
+      snprintf(sub, sizeof(sub), "%s%s%s%s", age, hp[0] ? " \xC2\xB7 " : "", hp, m.hasPos ? "" : " \xC2\xB7 no position");
+      textFit(c, *f.cap, a.x + 32, y + 17, sub, a.w - 32);
+      if (i < n - 1) dots(c, a.x + 32, y + rh - 1, a.w - 32);
+    }
+    if (shown < n) { snprintf(more, sizeof(more), "+%d more in the menu", n - shown); c.text(*f.cap, a.x + 32, y + 8, more); }
+    return;
+  }
+  const int P = f.pitch + 1, rows = (a.b - a.y + 3) / P;
+  int shown = n > rows ? rows - 1 : n, y = a.y;
+  for (int i = 0; i < shown; i++, y += P) {
+    const FmFavRow& m = list[i];
+    const char* d = favDist(dv, sizeof(dv), m, ownFix);
+    char r[32];
+    if (d) {   // "115m 3m" (no space inside the distance)
+      char dd[16]; size_t k = 0;
+      for (const char* p = d; *p && k + 1 < sizeof(dd); p++) if (*p != ' ') dd[k++] = *p;
+      dd[k] = 0;
+      snprintf(r, sizeof(r), "%s %s", dd, fmAgeShort(age, sizeof(age), m.age));
+    } else snprintf(r, sizeof(r), "- %s", fmAgeShort(age, sizeof(age), m.age));
+    int rw = FmCanvas::textWidth(*f.body, r);
+    disc(c, a.x + 2, y + 5, 2, m.age <= FM_ONLINE_SECS);
+    textFit(c, *f.body, a.x + 8, y, m.name, a.w - 8 - rw - 4);
+    textR(c, *f.body, a.x + a.w, y, r);
+  }
+  if (shown < n) { snprintf(more, sizeof(more), "+%d more in the menu", n - shown); c.text(*f.body, a.x + 8, y, more); }
+}
+
+// "All favourites": one line per contact, selected line inverted
+inline void fmDrawFavList(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow* list, int n, int sel, bool ownFix) {
+  using namespace fm;
+  const bool big = f.large;
+  const int P = f.pitch, mh = big ? P + 2 : P + 1;
+  int y = a.y + (big ? 0 : 1);
+  int vis = (a.b - a.y + 2) / mh; if (vis < 1) vis = 1;
+  int first = sel - vis + 1; if (first < 0) first = 0;
+  if (first > n - vis) first = n - vis > 0 ? n - vis : 0;
+  char dv[16];
+  for (int i = first; i < n && i < first + vis; i++, y += mh) {
+    const FmFavRow& m = list[i];
+    bool s = i == sel, v = !s, on = m.age <= FM_ONLINE_SECS;
+    if (s) rfill(c, a.x - 2, y - 1, a.w + 4, mh);
+    const char* d = favDist(dv, sizeof(dv), m, ownFix);
+    if (!d) d = "-";
+    int rw = FmCanvas::textWidth(*f.body, d), ty = big ? y : y - 1;
+    disc(c, a.x + (big ? 4 : 2), ty + (big ? 8 : 5), big ? 3 : 2, on, v);
+    textFit(c, *f.body, a.x + (big ? 13 : 8), ty, m.name, a.w - (big ? 13 : 8) - rw - 6, v);
+    textR(c, *f.body, a.x + a.w - 2, ty, d, v);
+  }
+}
+
+// contact details: everything the contact list knows (read only)
+inline void fmDrawFavInfo(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmFavRow& m, bool ownFix) {
+  using namespace fm;
+  char dv[16], age[24], hp[16], t[48];
+  bool on = m.age <= FM_ONLINE_SECS;
+  fmAgeLong(age, sizeof(age), m.age); fmHops(hp, sizeof(hp), m.hops);
+  if (f.large) {
+    int y = a.y;
+    const char* d = m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : "No own GPS fix") : "No position";
+    bool bigv = m.hasPos && ownFix;
+    c.text(bigv ? *f.big : *f.bold, a.x, y, d);
+    y += bigv ? f.big->lineHeight() + 2 : 22;
+    dots(c, a.x, y, a.w); y += 6;
+    struct Row { const char* k; const char* v; } rows[4];
+    int nr = 0;
+    snprintf(t, sizeof(t), "%s%s", age, on ? "" : " (offline)");
+    rows[nr++] = { "Last heard", t };
+    rows[nr++] = { "Path", hp[0] ? hp : "unknown" };
+    rows[nr++] = { "Position", m.pos ? m.pos : "none" };
+    if (m.dm) rows[nr++] = { "Your message", m.dm };
+    for (int i = 0; i < nr; i++) {
+      if (y + 14 > a.b) break;
+      c.text(*f.cap, a.x, y, rows[i].k);
+      if (rows[i].k[0] == 'P' && rows[i].k[1] == 'o' && m.pos) { y += 14; c.text(*f.body, a.x, y, m.pos); y += 22; }
+      else { char b[48]; textR(c, *f.body, a.x + a.w, y - 2, fmFit(b, sizeof(b), *f.body, rows[i].v, a.w - 70)); y += 22; }
+    }
+    return;
+  }
+  int y = a.y; const int P = f.pitch + 1;
+  c.text(*f.bold, a.x, y, m.hasPos ? (ownFix ? fmDistance(dv, sizeof(dv), m.metres) : "no GPS fix") : "No position");
+  textR(c, *f.body, a.x + a.w, y, age); y += P;
+  snprintf(t, sizeof(t), "%s \xC2\xB7 %s", on ? "online" : "offline", hp[0] ? hp : "path unknown");
+  c.text(*f.body, a.x, y, t); y += P;
+  if (m.dm) { snprintf(t, sizeof(t), "Msg: %s", m.dm); textFit(c, *f.bold, a.x, y, t, a.w); }
+  else if (m.pos) textFit(c, *f.body, a.x, y, m.pos, a.w);
+}
+
+// ---------------------------------------------------------------- Radio
+struct FmRadioView {
+  const char* freq;   // "869.618"
+  const char* bw;     // "62.5"
+  int sf, cr, txDbm, noiseDbm;
+  bool offgrid;
+  uint32_t floodTx, relaySkipped;
+};
+
+inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRadioView& r) {
+  using namespace fm;
+  char t[32];
+  if (f.large) {
+    const FmFont& cap = *f.cap;
+    int y = a.y;
+    int x2 = c.text(*f.big, a.x, y - 2, r.freq);
+    c.text(*f.body, x2 + 4, y + 12, "MHz");
+    y += 32;
+    if (r.offgrid) {
+      int w = FmCanvas::textWidth(fmHelvB10, "Off-Grid") + 8;
+      rfill(c, a.x, y, w, 15); c.text(fmHelvB10, a.x + 4, y + 1, "Off-Grid", false);
+    } else c.text(cap, a.x, y, "Normal network");
+    y += 20;
+    const int gap = 4, tw = (a.w - 2 * gap) / 3, th = 34;
+    char sf[8], cr[8];
+    snprintf(sf, sizeof(sf), "%d", r.sf); snprintf(cr, sizeof(cr), "%d", r.cr);
+    const char* vals[3] = { r.bw, sf, cr };
+    const char* labs[3] = { "BW kHz", "SF", "CR" };
+    for (int i = 0; i < 3; i++) {
+      int x = a.x + i * (tw + gap);
+      rrect(c, x, y, tw, th);
+      textCB(c, *f.bold, x, tw, y + 3, vals[i]);
+      textCB(c, cap, x, tw, y + 17, labs[i]);
+    }
+    y += th + 5;
+    snprintf(t, sizeof(t), "%d dBm", r.txDbm);
+    c.text(cap, a.x, y + 1, "TX power"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    snprintf(t, sizeof(t), "%d dBm", r.noiseDbm);
+    c.text(cap, a.x, y + 1, "Noise floor"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    if (r.offgrid) {
+      snprintf(t, sizeof(t), "%u", (unsigned)r.floodTx);
+      c.text(cap, a.x, y + 1, "Flood TX"); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+      snprintf(t, sizeof(t), "%u", (unsigned)r.relaySkipped);
+      c.text(cap, a.x, y + 1, "Relay skipped"); textR(c, *f.bold, a.x + a.w, y - 1, t);
+    }
+    return;
+  }
+  const int P = f.pitch + 1; int y = a.y;
+  int x2 = c.text(*f.bold, a.x, y, r.freq); c.text(*f.body, x2 + 3, y, "MHz");
+  snprintf(t, sizeof(t), "BW %s", r.bw); textR(c, *f.body, a.x + a.w, y, t); y += P;
+  snprintf(t, sizeof(t), "SF %d  CR %d", r.sf, r.cr); c.text(*f.body, a.x, y, t);
+  snprintf(t, sizeof(t), "%d dBm", r.txDbm); textR(c, *f.body, a.x + a.w, y, t); y += P;
+  snprintf(t, sizeof(t), "Noise %d dBm", r.noiseDbm); c.text(*f.body, a.x, y, t);
+  if (r.offgrid) { snprintf(t, sizeof(t), "Skip %u", (unsigned)r.relaySkipped); textR(c, *f.body, a.x + a.w, y, t); }
+}
+
+// ---------------------------------------------------------------- GPS
+struct FmGpsView {
+  bool on, fix;
+  int sats;
+  const char* lat;   // "48.71234"
+  const char* lon;
+  const char* alt;   // "450 m"
+};
+
+inline void fmDrawGps(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmGpsView& g) {
+  using namespace fm;
+  static const char* dash = "---";
+  char t[48];
+  if (!g.on) { fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, "GPS is off"); return; }
+  if (f.large) {
+    const FmFont& cap = *f.cap;
+    int y = a.y;
+    gpsRing(c, a.x + 10, y + 10, 10, g.fix);
+    c.text(*f.bold, a.x + 27, y + 2, g.fix ? "Position fixed" : "Searching...");
+    y += 28;
+    c.text(cap, a.x, y, "Position"); y += 15;
+    c.text(*f.title, a.x, y, g.fix ? g.lat : dash); y += 20;
+    c.text(*f.title, a.x, y, g.fix ? g.lon : dash); y += 27;
+    const int gap = 5, tw = (a.w - gap) / 2, th = 34;
+    char s[8]; snprintf(s, sizeof(s), "%d", g.sats);
+    const char* vals[2] = { g.fix ? s : dash, g.fix ? g.alt : dash };
+    const char* labs[2] = { "satellites", "altitude" };
+    for (int i = 0; i < 2; i++) {
+      int x = a.x + i * (tw + gap);
+      rrect(c, x, y, tw, th);
+      textCB(c, *f.bold, x, tw, y + 3, vals[i]);
+      textCB(c, cap, x, tw, y + 17, labs[i]);
+    }
+    return;
+  }
+  const int P = f.pitch + 1; int y = a.y;
+  gpsRing(c, a.x + 4, y + 5, 4, g.fix);
+  c.text(*f.bold, a.x + 11, y, g.fix ? "Fixed" : "Searching...");
+  if (g.fix) snprintf(t, sizeof(t), "%d sat", g.sats); else snprintf(t, sizeof(t), "--- sat");
+  textR(c, *f.body, a.x + a.w, y, t); y += P;
+  if (g.fix) snprintf(t, sizeof(t), "%s  %s", g.lat, g.lon); else snprintf(t, sizeof(t), "Position ---");
+  textFit(c, *f.body, a.x, y, t, a.w); y += P;
+  snprintf(t, sizeof(t), "Alt %s", g.fix ? g.alt : dash);
+  c.text(*f.body, a.x, y, t);
+}
+
+// ---------------------------------------------------------------- Repeater search
+struct FmRepeaterRow { const char* name; float snrOut, snrIn; };
+
+namespace fm {
+inline const char* snrTxt(char* out, size_t sz, float v) {
+  int t = (int)(v * 10 + (v < 0 ? -0.5f : 0.5f));   // one decimal, rounded
+  snprintf(out, sz, "%s%d.%d", t < 0 ? "-" : "", (t < 0 ? -t : t) / 10, (t < 0 ? -t : t) % 10);
+  return out;
+}
+}  // namespace fm
+
+// searched = false: no search yet
+inline void fmDrawRepeaters(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmRepeaterRow* list, int n, bool searched) {
+  using namespace fm;
+  char o[12], in[12], t[48];
+  if (!searched) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "No search yet"); return; }
+  if (n <= 0) { fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "No repeater answered"); return; }
+  if (f.large) {
+    const int rh = 36; int y = a.y;
+    for (int i = 0; i < n && y + 32 <= a.b; i++, y += rh) {
+      const FmRepeaterRow& r = list[i];
+      bars(c, a.x, y + 13, snrBars(r.snrIn < r.snrOut ? r.snrIn : r.snrOut), true);
+      textFit(c, *f.bold, a.x + 22, y + 1, r.name, a.w - 22);
+      snrTxt(o, sizeof(o), r.snrOut); snrTxt(in, sizeof(in), r.snrIn);
+      snprintf(t, sizeof(t), "SNR out %s \xC2\xB7 in %s", o, in);
+      if (FmCanvas::textWidth(*f.cap, t) > a.w - 22) snprintf(t, sizeof(t), "out %s \xC2\xB7 in %s", o, in);
+      textFit(c, *f.cap, a.x + 22, y + 17, t, a.w - 22);
+      if (i < n - 1 && y + rh + 32 <= a.b) dots(c, a.x + 22, y + rh - 1, a.w - 22);
+    }
+    return;
+  }
+  const int P = f.pitch + 1; int y = a.y;
+  for (int i = 0; i < n; i++) {
+    if (y + f.body->lineHeight() - 3 > a.b) break;
+    const FmRepeaterRow& r = list[i];
+    snprintf(t, sizeof(t), "%s>%s", snrTxt(o, sizeof(o), r.snrOut), snrTxt(in, sizeof(in), r.snrIn));
+    int vw = FmCanvas::textWidth(*f.body, t);
+    bars(c, a.x, y + 8, snrBars(r.snrIn < r.snrOut ? r.snrIn : r.snrOut), false);
+    textFit(c, *f.body, a.x + 13, y, r.name, a.w - 13 - vw - 4);
+    textR(c, *f.body, a.x + a.w, y, t);
+    y += P;
+  }
+}
+
+// ---------------------------------------------------------------- SOS page
+inline void fmDrawSosPage(FmCanvas& c, const FmFonts& f, const FmArea& a) {
+  using namespace fm;
+  int cx = a.x + a.w / 2;
+  if (f.large) {
+    warnIcon(c, cx - 28, a.y + 6, 56);
+    textCB(c, *f.big, a.x, a.w, a.y + 68, "SOS");
+    textCB(c, *f.cap, a.x, a.w, a.y + 108, "Emergency call to the");
+    textCB(c, *f.cap, a.x, a.w, a.y + 122, "SOS channel");
+  } else {
+    int cy = (a.y + a.b + 1) / 2;
+    warnIcon(c, 30, cy - 9, 18);
+    c.text(*f.big, 54, cy - f.big->lineHeight() / 2, "SOS");
+  }
+}
+
+// SOS send flow (2 steps like SOSSendScreen)
+inline void fmDrawSosSend(FmCanvas& c, const FmFonts& f, const FmArea& a, bool confirm, bool ownFix) {
+  using namespace fm;
+  int cx = a.x + a.w / 2, cy = (a.y + a.b + 1) / 2;
+  if (f.large) {
+    warnIcon(c, cx - 24, a.y + 4, 48);
+    if (!confirm) {
+      textCB(c, *f.bold, a.x, a.w, a.y + 62, "Emergency call");
+      textCB(c, *f.cap, a.x, a.w, a.y + 82, ownFix ? "with your position" : "no GPS fix: without position");
+      textCB(c, *f.cap, a.x, a.w, a.y + 96, "and battery level");
+    } else {
+      textCB(c, *f.big, a.x, a.w, a.y + 58, "Sure?");
+      textCB(c, *f.cap, a.x, a.w, a.y + 96, "Everyone in the SOS channel");
+      textCB(c, *f.cap, a.x, a.w, a.y + 110, "will be alarmed.");
+    }
+    return;
+  }
+  warnIcon(c, a.x + 2, cy - 9, 16);
+  if (!confirm) {
+    c.text(*f.bold, a.x + 24, cy - 11, "Emergency call");
+    c.text(*f.body, a.x + 24, cy - 1, ownFix ? "with position" : "no GPS fix");
+  } else c.text(*f.big, a.x + 24, cy - 9, "Sure?");
+}
+
+// Incoming SOS: whole screen inverted. where = distance (own fresh fix), coordinates, or "no position".
+inline void fmDrawSosAlarm(FmCanvas& c, const FmFonts& f, const char* name, const char* where, int battPct, bool whereBig, bool joystick) {
+  using namespace fm;
+  const int W = c.width();
+  char b[24], t[64];
+  c.clear(true);
+  if (f.large) {
+    warnIcon(c, W / 2 - 24, 14, 48, false);
+    textC(c, *f.big, W / 2, 66, "SOS", false);
+    const FmFont& nf = FmCanvas::textWidth(*f.title, name) <= W - 12 ? *f.title : *f.bold;
+    textC(c, nf, W / 2, 106, fmFit(t, sizeof(t), nf, name, W - 12), false);
+    const FmFont& wf = whereBig ? *f.title : *f.body;
+    textC(c, wf, W / 2, 128, fmFit(t, sizeof(t), wf, where, W - 12), false);
+    if (battPct >= 0) { snprintf(b, sizeof(b), "battery %d%%", battPct); textC(c, *f.small, W / 2, 150, b, false); }
+    const char* key = joystick ? "OK" : "HOLD";
+    int hw = FmCanvas::textWidth(fmHelvB10, key) + 8, tw = FmCanvas::textWidth(*f.small, "dismiss");
+    int x0 = (W - hw - 5 - tw) / 2;
+    rfill(c, x0, 176, hw, 15, false); c.text(fmHelvB10, x0 + 4, 177, key, true);
+    c.text(*f.small, x0 + hw + 5, 176, "dismiss", false);
+    return;
+  }
+  warnIcon(c, 3, 4, 16, false);
+  c.text(*f.big, 24, 2, "SOS", false);
+  b[0] = 0;
+  if (battPct >= 0) snprintf(b, sizeof(b), "bat %d%%", battPct);
+  textFit(c, *f.bold, 3, 22, name, W - 9 - FmCanvas::textWidth(*f.body, b), false);
+  if (b[0]) textR(c, *f.body, W - 3, 22, b, false);
+  textFit(c, *f.body, 3, 34, where, W - 6, false);
+  c.text(*f.body, 3, 52, joystick ? "OK: dismiss" : "HOLD: dismiss", false);
+}
+
+// ---------------------------------------------------------------- menus
+enum FmMenuKind : uint8_t { FM_MENU_PLAIN, FM_MENU_COUNT, FM_MENU_TOGGLE };
+struct FmMenuItem {
+  const char* text;
+  const FmIcon* icon16;
+  const FmIcon* icon8;
+  FmMenuKind kind;
+  int count;
+  bool on;
+};
+
+inline void fmDrawMenu(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMenuItem* items, int n, int sel) {
+  using namespace fm;
+  const bool big = f.large;
+  const int mh = big ? 28 : f.pitch + 1;
+  int y = a.y + (big ? 0 : 1);
+  int vis = (a.b - a.y + 2) / mh; if (vis < 1) vis = 1;
+  int first = sel - vis + 1; if (first < 0) first = 0;
+  if (first > n - vis) first = n - vis > 0 ? n - vis : 0;
+  char cnt[8];
+  for (int i = first; i < n && i < first + vis; i++, y += mh) {
+    const FmMenuItem& it = items[i];
+    bool s = i == sel, v = !s;
+    if (s) rfill(c, a.x - 2, y - 1, a.w + 4, mh - (big ? 2 : 0));
+    if (it.kind == FM_MENU_COUNT) fmCount99(cnt, sizeof(cnt), it.count);
+    if (big) {
+      int cy = y + (mh - 2) / 2 - 1;
+      if (it.icon16) c.icon(a.x + 3, cy - 8, *it.icon16, v);
+      int right = a.x + a.w;
+      if (it.kind == FM_MENU_COUNT) {
+        int w = FmCanvas::textWidth(fmHelvB10, cnt) + 10; if (w < 18) w = 18;
+        int bx = a.x + a.w - 3 - w;
+        rfill(c, bx, cy - 7, w, 15, v); textCB(c, fmHelvB10, bx, w, cy - 6, cnt, s);
+        right = bx;
+      }
+      if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 31, cy - 6, 28, 14, it.on, v); right = a.x + a.w - 31; }
+      textFit(c, *f.body, a.x + 26, cy - 8, it.text, right - a.x - 26 - 4, v);
+    } else {
+      int ty = y - 1, right = a.x + a.w;
+      if (it.icon8) c.icon(a.x + 1, ty + 2, *it.icon8, v);
+      if (it.kind == FM_MENU_COUNT) { textR(c, *f.bold, a.x + a.w - 2, ty, cnt, v); right = a.x + a.w - 2 - FmCanvas::textWidth(*f.bold, cnt); }
+      if (it.kind == FM_MENU_TOGGLE) { toggleSw(c, a.x + a.w - 17, ty + 2, 15, 8, it.on, v); right = a.x + a.w - 17; }
+      textFit(c, *f.body, a.x + 12, ty, it.text, right - a.x - 12 - 3, v);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- message view / popup
+struct FmMsgView {
+  const char* from;
+  bool fav;
+  uint32_t age;
+  int idx, total;      // total = 0: no position counter (popup)
+  const char* text;
+};
+
+// Returns the maximum scroll offset (lines); 'scroll' is clamped by the caller with it.
+inline int fmDrawMessage(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmMsgView& m, int scroll) {
+  using namespace fm;
+  const bool big = f.large;
+  const int P = f.pitch;
+  int y = a.y;
+  char age[16], cnt[8], meta[40];
+  if (m.fav) c.icon(a.x, y + (big ? 3 : 1), fmIcon8_star);
+  int nx = a.x + (m.fav ? (big ? 12 : 10) : 0);
+  fmAgeShort(age, sizeof(age), m.age);
+  if (m.total > 0) {
+    fmCount99(cnt, sizeof(cnt), m.total);
+    snprintf(meta, sizeof(meta), big ? "%s ago  %d/%s" : "%s  %d/%s", age, m.idx + 1, cnt);
+  } else snprintf(meta, sizeof(meta), big ? "%s ago" : "%s", age);
+  textFit(c, *f.bold, nx, y, m.from, a.x + a.w - nx - FmCanvas::textWidth(*f.small, meta) - 4);
+  textR(c, *f.small, a.x + a.w, y + (big ? 1 : 0), meta);
+  y += big ? P + 3 : P;
+  static FmLine lines[24];
+  if (big) {   // message in a plain box (same rounded frame as the tiles)
+    y += 3;
+    const int bx = a.x, bw = a.w, pad = 6, lp = P - 1;
+    int nl = fmWrap(*f.body, m.text, bw - 2 * pad - 3, lines, 24);
+    int fitN = (a.b - y - 2 * pad + 4) / lp; if (fitN < 1) fitN = 1;
+    int maxS = nl - fitN > 0 ? nl - fitN : 0;
+    if (scroll > maxS) scroll = maxS;
+    if (scroll < 0) scroll = 0;
+    int shown = nl - scroll < fitN ? nl - scroll : fitN;
+    int bh = shown * lp + 2 * pad - 2;
+    rrect(c, bx, y, bw, bh);
+    int ty = y + pad - 2;
+    for (int i = 0; i < shown; i++, ty += lp) textN(c, *f.body, bx + pad, ty, m.text + lines[scroll + i].start, lines[scroll + i].len);
+    if (maxS > 0) {
+      int h = bh - 8, th = (h * fitN + nl / 2) / nl; if (th < 4) th = 4;
+      c.fill(bx + bw - 4, y + 4 + ((h - th) * scroll + maxS / 2) / maxS, 2, th);
+    }
+    return maxS;
+  }
+  int nl = fmWrap(*f.body, m.text, a.w - 3, lines, 24);
+  int fitN = (a.b - y + 2) / P; if (fitN < 1) fitN = 1;
+  int maxS = nl - fitN > 0 ? nl - fitN : 0;
+  if (scroll > maxS) scroll = maxS;
+  if (scroll < 0) scroll = 0;
+  int y0 = y;
+  for (int i = scroll; i < nl && i < scroll + fitN; i++, y += P) textN(c, *f.body, a.x, y, m.text + lines[i].start, lines[i].len);
+  if (maxS > 0) {
+    int h = a.b - y0, th = (h * fitN + nl / 2) / nl; if (th < 4) th = 4;
+    c.fill(a.x + a.w - 1, y0 + ((h - th) * scroll + maxS / 2) / maxS, 2, th);
+  }
+  return maxS;
+}
+
+// ---------------------------------------------------------------- L1: channel select and keyboard
+inline void fmDrawChannelSelect(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* names, int n, int sel) {
+  using namespace fm;
+  const int mh = f.pitch + 1;
+  int vis = (a.b - a.y + 2) / mh; if (vis < 1) vis = 1;
+  int first = sel - vis + 1; if (first < 0) first = 0;
+  int y = a.y + 1;
+  for (int i = first; i < n && i < first + vis; i++, y += mh) {
+    bool s = i == sel, v = !s;
+    if (s) rfill(c, a.x - 2, y - 1, a.w + 4, mh);
+    c.icon(a.x + 1, y + 1, fmIcon8_comment_square, v);
+    textFit(c, *f.body, a.x + 12, y - 1, names[i], a.w - 14, v);
+  }
+}
+
+// rows: '_' = space, '<' = delete, '~' = send (as MsgComposeScreen)
+inline void fmDrawKeyboard(FmCanvas& c, const FmFonts& f, const FmArea& a, const char* const* rows, int nRows,
+                           int kr, int kc, const char* draft, int maxLen) {
+  using namespace fm;
+  char cnt[12], ch[2] = { 0, 0 };
+  snprintf(cnt, sizeof(cnt), "%d/%d", (int)strlen(draft), maxLen);
+  int ty = a.y - 2;
+  char b[48];
+  // show the end of the draft when it is too long
+  const char* shown = draft;
+  int maxw = a.w - FmCanvas::textWidth(*f.body, cnt) - 8;
+  while (*shown && FmCanvas::textWidth(*f.body, shown) > maxw) shown++;
+  strncpy(b, shown, sizeof(b) - 1); b[sizeof(b) - 1] = 0;
+  int tx = c.text(*f.body, a.x, ty, b);
+  c.fill(tx + 1, ty + 2, 1, 8);   // cursor
+  textR(c, *f.body, a.x + a.w, ty, cnt);
+  const int rp = 10;
+  int ky = c.height() - nRows * rp;
+  for (int r = 0; r < nRows; r++, ky += rp) {
+    int len = (int)strlen(rows[r]), cw = a.w / len;
+    for (int k = 0; k < len; k++) {
+      int x = a.x + k * cw;
+      bool s = r == kr && k == kc, v = !s;
+      char key = rows[r][k];
+      if (s) rfill(c, x, ky, cw, rp);
+      if (key == '_') c.fill(x + 2, ky + 7, cw - 4, 1, v);
+      else if (key == '~') c.icon(x + cw / 2 - 4, ky + 1, fmIcon8_check, v);
+      else { ch[0] = key; textCB(c, *f.body, x, cw, ky - 1, ch, v); }
+    }
+  }
+}
