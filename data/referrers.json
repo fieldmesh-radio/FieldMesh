@@ -1458,5 +1458,57 @@
    "referrer": "old.reddit.com",
    "uniques": 1
   }
+ ],
+ "2026-12-05": [
+  {
+   "count": 26,
+   "referrer": "Google",
+   "uniques": 19
+  },
+  {
+   "count": 24,
+   "referrer": "github.com",
+   "uniques": 10
+  },
+  {
+   "count": 15,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 12
+  },
+  {
+   "count": 12,
+   "referrer": "reddit.com",
+   "uniques": 10
+  },
+  {
+   "count": 5,
+   "referrer": "search.brave.com",
+   "uniques": 3
+  },
+  {
+   "count": 3,
+   "referrer": "radiomesh.pl",
+   "uniques": 3
+  },
+  {
+   "count": 3,
+   "referrer": "DuckDuckGo",
+   "uniques": 2
+  },
+  {
+   "count": 1,
+   "referrer": "Bing",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "com.reddit.frontpage",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "ecosia.org",
+   "uniques": 1
+  }
  ]
 }
