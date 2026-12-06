@@ -1920,5 +1920,67 @@
    "title": "/blob/main/docs/FieldMesh/images/M1_UI_FirstPage.jpeg",
    "uniques": 3
   }
+ ],
+ "2026-12-06": [
+  {
+   "count": 133,
+   "path": "/fieldmesh-radio/FieldMesh",
+   "title": "Overview",
+   "uniques": 78
+  },
+  {
+   "count": 29,
+   "path": "/fieldmesh-radio/FieldMesh/releases/tag/v2.3.0",
+   "title": "/releases/tag/v2.3.0",
+   "uniques": 19
+  },
+  {
+   "count": 22,
+   "path": "/fieldmesh-radio/FieldMesh/tree/main/docs/FieldMesh/images",
+   "title": "/tree/main/docs/FieldMesh/images",
+   "uniques": 7
+  },
+  {
+   "count": 18,
+   "path": "/fieldmesh-radio/FieldMesh/discussions",
+   "title": "/discussions",
+   "uniques": 4
+  },
+  {
+   "count": 13,
+   "path": "/fieldmesh-radio/FieldMesh/discussions/56",
+   "title": "/discussions/56",
+   "uniques": 10
+  },
+  {
+   "count": 8,
+   "path": "/fieldmesh-radio/FieldMesh/releases",
+   "title": "/releases",
+   "uniques": 6
+  },
+  {
+   "count": 8,
+   "path": "/fieldmesh-radio/FieldMesh/actions",
+   "title": "/actions",
+   "uniques": 1
+  },
+  {
+   "count": 8,
+   "path": "/fieldmesh-radio/FieldMesh/actions/workflows/fieldmesh-flasher.yml",
+   "title": "/actions/workflows/fieldmesh-flasher.yml",
+   "uniques": 1
+  },
+  {
+   "count": 6,
+   "path": "/fieldmesh-radio/FieldMesh/branches",
+   "title": "/branches",
+   "uniques": 1
+  },
+  {
+   "count": 5,
+   "path": "/fieldmesh-radio/FieldMesh/forks",
+   "title": "/forks",
+   "uniques": 2
+  }
  ]
 }
