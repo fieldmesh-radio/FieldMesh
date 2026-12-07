@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://fieldmesh-radio.github.io/FieldMesh/"><img src="https://img.shields.io/badge/WEB%20FLASHER-INSTALL-F2B544?style=for-the-badge&labelColor=0F1412" alt="Web Flasher: install"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/fieldmesh-radio/FieldMesh?style=for-the-badge&label=RELEASE&color=F2B544&labelColor=0F1412" alt="Latest release"></a>
-  <a href="https://github.com/meshcore-dev/MeshCore"><img src="https://img.shields.io/badge/MESHCORE-v1.18.0-F2B544?style=for-the-badge&labelColor=0F1412" alt="Based on MeshCore v1.18.0"></a>
+  <a href="https://github.com/meshcore-dev/MeshCore"><img src="https://img.shields.io/badge/MESHCORE-v1.19.0-F2B544?style=for-the-badge&labelColor=0F1412" alt="Based on MeshCore v1.19.0"></a>
 </p>
 
 **Contents:** [Why FieldMesh?](#why-fieldmesh) · [Supported devices](#supported-devices) · [Install & update](#install--update) · [Using your device](#using-your-device) · [Features](#features) · [FieldMesh Repeater](#fieldmesh-repeater-station-g2) · [Building](#building-from-source) · [Limitations](#limitations--known-issues) · [FAQ](#faq)
@@ -441,9 +441,9 @@ Your own builds show the FieldMesh version **dev**. To put a version on them, se
 PLATFORMIO_BUILD_FLAGS="-DFIELDMESH_VERSION='\"v2.3.0-mybuild\"'" pio run -e ThinkNode_M1_companion_radio_ble
 ```
 
-**Which version is on my device?** The splash screen shows it (devices with a display). In the app the firmware version reads like `v1.18.0-fm2.3.0` (MeshCore 1.18.0, FieldMesh 2.3.0) – also on devices without a display; on the repeater also via `ver` and on the dashboard (Network).
+**Which version is on my device?** The splash screen shows it (devices with a display). In the app the firmware version reads like `v1.19.0-fm2.4.0` (MeshCore 1.19.0, FieldMesh 2.4.0) – also on devices without a display; on the repeater also via `ver` and on the dashboard (Network).
 
-**Untested devices** (marked above; also Wio Tracker L1 E-Ink and L1 1W) build without errors but have not run on hardware yet — build them yourself, no prebuilt firmware. Devices without a display work like the T1000-E. Test reports are very welcome.
+**Untested devices** (marked above; also Wio Tracker L1 E-Ink and L1 1W) build without errors but have not run on hardware yet — build them yourself, no prebuilt firmware. They run the FieldMesh core (Off-Grid via the app, block list) with the standard MeshCore screen and buttons; the FieldMesh screens and button functions are switched on per device once someone tests it. Test reports are very welcome.
 
 The code is written to be portable: hardware-specific pins are in `variant.h`, the layout uses runtime display size checks, and joystick-specific UI behaviour is guarded by `#if UI_HAS_JOYSTICK`. If you test FieldMesh on another device, please share your findings in [Discussions → Hardware](../../discussions/categories/hardware).
 

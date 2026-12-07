@@ -23,13 +23,15 @@ jobs:
       fail-fast: false
       matrix:
         environment:
+          # tested devices: FieldMesh UI
           - ThinkNode_M1_companion_radio_ble
           - WioTrackerL1_companion_radio_ble
           - t1000e_companion_radio_ble
           - MeshTracker_X1_companion_radio_ble
-          - Heltec_t1_companion_radio_ble
-          # Companion wave 1 (2.3 #6): untested, test files for testers
           - LilyGo_T-Echo_companion_radio_ble
+          # untested: FieldMesh core with the upstream UI (compile check only). Before a test,
+          # switch the env to the FieldMesh UI (UPSTREAM_SYNC.md), then hand out the test file.
+          - Heltec_t1_companion_radio_ble
           - RAK_4631_companion_radio_ble          # also RAK WisMesh Pocket V2
           - Heltec_t114_companion_radio_ble
           - RAK_WisMesh_Tag_companion_radio_ble
