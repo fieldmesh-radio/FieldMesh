@@ -321,6 +321,7 @@ private:
 
 public:
   void setFieldMeshUi(FieldMeshUiListener* ui) { _fm_ui = ui; }
+  void fmGpsOnce(const char* command, char* reply);   // CLI "gps once [-s]" through GpsCycle
   // own advert (GPS-validated, flood in Off-Grid) - upstream removed MyMesh::advert() in v1.19
   bool advert();
   // advert path table, newest first (Heard page, online counter) - upstream removed it in v1.19

@@ -2103,9 +2103,11 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
-  if (fmGpsCommandRefused(command)) {   // FieldMesh: GpsCycle owns the GPS (GpsCli.h)
-    strcpy(reply, FM_GPS_CLI_REFUSED_REPLY);
-    return true;
+  switch (fmGpsCommandKind(command)) {   // FieldMesh: GpsCycle owns the GPS (GpsCli.h)
+    case FM_GPS_ONCE:    fmGpsOnce(command, reply); return true;
+    case FM_GPS_INFO:    strcpy(reply, FM_GPS_CLI_CYCLE_INFO); return true;
+    case FM_GPS_REFUSED: strcpy(reply, FM_GPS_CLI_REFUSED_REPLY); return true;
+    default: break;
   }
   if (_prefs.getGpsPrefs()->handleCommand(command, sensors, reply)) {
     if (_prefs.getGpsPrefs()->isDirty()) { savePrefs(); }

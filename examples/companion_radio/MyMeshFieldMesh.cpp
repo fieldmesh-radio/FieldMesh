@@ -272,6 +272,19 @@ uint32_t MyMesh::fmFloodTimeoutExtra() const {
   return fmFloodTimeoutExtraMs(fmFloodSlotMs(_prefs.sf, _prefs.bw));
 }
 
+// CLI "gps once [-s]" (upstream v1.19): a fix now. On FieldMesh the GPS cycle wakes the GPS for
+// a minute and keeps searching afterwards like after any wake-up, until it has a fresh fix.
+void MyMesh::fmGpsOnce(const char* command, char* reply) {
+  LocationProvider* loc = sensors.getLocationProvider();
+  if (loc == NULL) { strcpy(reply, "Error, gps provider not found"); return; }
+  if (!GpsCycle::hardwareSwitchOn()) { strcpy(reply, "Error, gps hw switch off"); return; }
+  if (!_prefs.gps_enabled) { strcpy(reply, "Error, gps is off (gps on)"); return; }
+  if (strstr(command, " -s") != NULL) loc->syncTime();   // as upstream: also set the clock
+  bool was_fresh = _gps_cycle.hasFreshFix();
+  _gps_cycle.keepAwake(GpsCycle::KEEP_AWAKE_PAGE_MS);
+  strcpy(reply, was_fresh ? "OK - gps already has a fix" : "OK - acquiring");
+}
+
 // own advert: position only with a fresh fix, flood in Off-Grid (upstream removed MyMesh::advert() in v1.19)
 bool MyMesh::advert() {
   mesh::Packet* pkt = fmCreateSelfAdvert();
