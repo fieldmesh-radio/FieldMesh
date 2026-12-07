@@ -21,8 +21,10 @@ struct AdvertPath;  // forward declaration for countOnlineNodesExcluding
   #include <helpers/ui/GenericVibration.h>
 #endif
 
-#include "../AbstractUITask.h"
-#include "../NodePrefs.h"
+#include <helpers/BaseChatMesh.h>
+#include <helpers/ui/AbstractUITask.h>
+#include <helpers/CompanionNodePrefs.h>
+#include "../FieldMeshUiListener.h"   // FieldMesh: onClockAdjusted
 
 // upstream repeater discovery screen
 #ifdef UI_NO_DISCOVER_SCREEN
@@ -51,7 +53,7 @@ struct DiscoveredNode {
 
 #include "../DmRetry.h"   // FieldMesh 2.4: direct messages written on the device
 
-class UITask : public AbstractUITask {
+class UITask : public AbstractUITask, public FieldMeshUiListener {
   // ── Private Member ─────────────────────────────────────────────────────────
   DisplayDriver* _display;
   SensorManager* _sensors;
@@ -134,7 +136,7 @@ class UITask : public AbstractUITask {
 public:
   // ── Public Interface ───────────────────────────────────────────────────────
 
-  UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial), _display(NULL), _sensors(NULL) {
+  UITask(mesh::MainBoard* board, DisplayDriver* display = NULL) : AbstractUITask(board), _display(display), _sensors(NULL) {
     next_batt_chck = _next_refresh = 0;
     _low_batt_count = 0;
     _msgcount = 0;
@@ -148,7 +150,9 @@ public:
     _dm_text[0] = 0;
   }
 
-  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
+  // same signature as the upstream UITasks (main.cpp); mesh, ver and build_date are not needed here
+  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+             BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date);
 
   // setCurrScreen public — screen classes can navigate directly
   void setCurrScreen(UIScreen* c);
@@ -221,13 +225,13 @@ public:
   void playSOSAlarm();
   void stopBuzzer();
 
-  // MyMesh::Listener
+  // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
   void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
   void onQueueSizeChanged(int msgcount) override;
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onControlDataRecv(const mesh::Packet* pkt) override;
-  void onClockAdjusted(int32_t delta_secs) override;
+  void onClockAdjusted(int32_t delta_secs) override;   // FieldMeshUiListener
   void onACKRecv(uint32_t ack_crc) override;
 
   // FieldMesh message handling (called from the listener methods above)

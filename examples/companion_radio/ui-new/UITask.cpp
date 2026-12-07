@@ -4,6 +4,12 @@
 #include "../OffGrid.h"   // FieldMesh: Off-Grid region label
 #include "../FieldMeshVersion.h"   // FieldMesh: version on the splash screen
 #include "target.h"
+
+// Copied from simple_repeater (upstream moved these out of MyMesh.h in v1.19)
+#ifndef CTL_TYPE_NODE_DISCOVER_REQ
+  #define CTL_TYPE_NODE_DISCOVER_REQ      0x80
+  #define CTL_TYPE_NODE_DISCOVER_RESP     0x90
+#endif
 #include <time.h>
 #ifdef ENABLE_WIFI_INTERFACE
   #include <WiFi.h>
@@ -623,7 +629,7 @@ public:
       if (nmea == NULL) {
         fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, "No GPS");
       } else {
-        g.fix = nmea->isEnabled() && nmea->isValid();
+        g.fix = nmea->isActive() && nmea->isValid();
         if (g.fix) {
           g.sats = nmea->satellitesCount();
           snprintf(lat, sizeof(lat), "%.5f", nmea->getLatitude() / 1000000.0);
@@ -1801,9 +1807,13 @@ public:
   }
 };
 
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
+  (void)mesh; (void)ble_pin; (void)ver; (void)build_date;   // FieldMesh UI uses the_mesh / FieldMeshVersion.h
   _display = display;
   _sensors = sensors;
+  _interfaceManager = serial;
+  the_mesh.setFieldMeshUi(this);   // FieldMesh: onClockAdjusted
   _auto_off = millis() + AUTO_OFF_MILLIS;
 
 #if defined(PIN_USER_BTN)
