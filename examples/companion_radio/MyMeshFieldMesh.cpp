@@ -272,6 +272,31 @@ uint32_t MyMesh::fmFloodTimeoutExtra() const {
   return fmFloodTimeoutExtraMs(fmFloodSlotMs(_prefs.sf, _prefs.bw));
 }
 
+// own advert: position only with a fresh fix, flood in Off-Grid (upstream removed MyMesh::advert() in v1.19)
+bool MyMesh::advert() {
+  mesh::Packet* pkt = fmCreateSelfAdvert();
+  if (pkt) {
+    fmSendSelfAdvert(pkt);
+    return true;
+  }
+  return false;
+}
+
+static int sort_by_recent(const void *a, const void *b) {
+  return ((AdvertPath *) b)->recv_timestamp - ((AdvertPath *) a)->recv_timestamp;
+}
+
+// advert path table, newest first - used by the Heard page and the online counter
+// (upstream removed MyMesh::getRecentlyHeard() in v1.19; its UI keeps its own list)
+int MyMesh::getRecentlyHeard(AdvertPath dest[], int max_num) {
+  if (max_num > ADVERT_PATH_TABLE_SIZE) max_num = ADVERT_PATH_TABLE_SIZE;
+  qsort(advert_paths, ADVERT_PATH_TABLE_SIZE, sizeof(advert_paths[0]), sort_by_recent);
+  for (int i = 0; i < max_num; i++) {
+    dest[i] = advert_paths[i];
+  }
+  return max_num;
+}
+
 // C: someone else relayed this advert first -> drop our queued relay of it. Only adverts
 // (they come again every few minutes); messages, SOS and ACKs are always relayed.
 // Called from filterRecvFloodPacket(), i.e. before the duplicate check and before the
@@ -382,7 +407,7 @@ void MyMesh::checkClockJump() {
         p->gps_timestamp = (v > 1) ? (uint32_t)v : 1;
       }
     }
-    if (_listener) _listener->onClockAdjusted(d);
+    if (_fm_ui) _fm_ui->onClockAdjusted(d);
     _clk_ref_rtc = now;
     _clk_ref_ms = ms;
   } else if (elapsed_ms >= 60000) {
