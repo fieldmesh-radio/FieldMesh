@@ -183,11 +183,11 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
   // we only want to show text messages on display, not cli data
   if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   if (path_len == 0xFF) {
-    sprintf(_origin, "(F) %s", from.name);
+    snprintf(_origin, sizeof(_origin), "(F) %s", from.name);
   } else {
-    sprintf(_origin, "(%d) %s", (uint32_t) path_len, from.name);
+    snprintf(_origin, sizeof(_origin), "(%d) %s", (uint32_t) path_len, from.name);
   }
   StrHelper::strncpy(_msg, text, sizeof(_msg));
 
@@ -214,11 +214,11 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
     return;
   }
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   if (path_len == 0xFF) {
-    sprintf(_origin, "(F) %s", channel_details.name);
+    snprintf(_origin, sizeof(_origin), "(F) %s", channel_details.name);
   } else {
-    sprintf(_origin, "(%d) %s", (uint32_t) path_len, channel_details.name);
+    snprintf(_origin, sizeof(_origin), "(%d) %s", (uint32_t) path_len, channel_details.name);
   }
   StrHelper::strncpy(_msg, text, sizeof(_msg));
 
