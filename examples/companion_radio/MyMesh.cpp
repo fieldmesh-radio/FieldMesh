@@ -1,4 +1,5 @@
 #include "MyMesh.h"
+#include "GpsCli.h"   // FieldMesh: GPS CLI filter
 
 #include <Arduino.h> // needed for PlatformIO
 #ifdef ENABLE_WIFI_INTERFACE
@@ -2102,6 +2103,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
+  if (fmGpsCommandRefused(command)) {   // FieldMesh: GpsCycle owns the GPS (GpsCli.h)
+    strcpy(reply, FM_GPS_CLI_REFUSED_REPLY);
+    return true;
+  }
   if (_prefs.getGpsPrefs()->handleCommand(command, sensors, reply)) {
     if (_prefs.getGpsPrefs()->isDirty()) { savePrefs(); }
     return true;
