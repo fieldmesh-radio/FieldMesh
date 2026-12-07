@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-#include "../../examples/companion_radio/NodePrefs.h"
+#include "../../src/helpers/CompanionNodePrefs.h"
 
 // CommonRadioPrefs.cpp needs the board's target.h and is not part of the native build.
 // Its key/value access (FEM gains) is not under test here - stubs provide the vtable.
