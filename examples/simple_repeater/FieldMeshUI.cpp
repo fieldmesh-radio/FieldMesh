@@ -1,5 +1,5 @@
 // FieldMesh repeater: menu on the device display (Station G2).
-// Same class as UITask.cpp, only a separate file: UITask.cpp only calls fmRenderPage(),
+// Same class as fieldmesh-ui/UITask.cpp, only a separate file: UITask.cpp only calls fmRenderPage(),
 // fmOnClick() and fmOnLongPress(). Only compiled in with -D FIELDMESH_REPEATER=1.
 
 #include "UITask.h"

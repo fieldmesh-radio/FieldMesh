@@ -1,3 +1,6 @@
+// FieldMesh repeater UI - see UITask.h
+#ifdef FIELDMESH_REPEATER
+
 #include "UITask.h"
 #include "target.h"
 #include <Arduino.h>
@@ -29,7 +32,8 @@ static const uint8_t meshcore_logo [] PROGMEM = {
     0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfc, 0x3c, 0x0e, 0x1f, 0xf8, 0xff, 0xf8, 0x70, 0x3c, 0x7f, 0xf8, 
 };
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version, const char* role_lbl) {
+  (void)role_lbl;
   _prevBtnState = HIGH;
   _auto_off = millis() + AUTO_OFF_MILLIS;
   _started_at = millis();
@@ -175,3 +179,5 @@ void UITask::loop() {
     }
   }
 }
+
+#endif // FIELDMESH_REPEATER
