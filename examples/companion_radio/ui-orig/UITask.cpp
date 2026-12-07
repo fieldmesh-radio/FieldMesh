@@ -97,6 +97,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef PIN_BUZZER
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
+  _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
   buzzer.startup();
 #endif
 
@@ -811,6 +812,11 @@ void UITask::loop() {
     if (_buzzer_restore_quiet) {
       buzzer.quiet(_node_prefs->buzzer_quiet);
       _buzzer_restore_quiet = false;
+    }
+    // "set buzzer on|off" (companion CLI) changed the setting: follow it without a reboot
+    if (_node_prefs->buzzer_quiet != _buzzer_quiet_pref && !_sos_active) {
+      _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
+      buzzer.quiet(_buzzer_quiet_pref);
     }
     // keep SOS siren looping until acknowledged
     if (_sos_active) {

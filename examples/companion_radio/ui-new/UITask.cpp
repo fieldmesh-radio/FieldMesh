@@ -1832,6 +1832,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef PIN_BUZZER
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
+  _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
   buzzer.startup();   // upstream startup tune (respects buzzer_quiet)
 #endif
 
@@ -2358,7 +2359,13 @@ void UITask::loop() {
   dmLoop();   // FieldMesh 2.4: retries of a direct message written on the device
 
 #ifdef PIN_BUZZER
-  if (buzzer.isPlaying())  buzzer.loop();
+  if (buzzer.isPlaying()) {
+    buzzer.loop();
+  } else if (_node_prefs->buzzer_quiet != _buzzer_quiet_pref) {
+    // "set buzzer on|off" (companion CLI) changed the setting: follow it without a reboot
+    _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
+    buzzer.quiet(_buzzer_quiet_pref);
+  }
 #endif
 
   if (curr) curr->poll();

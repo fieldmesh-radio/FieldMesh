@@ -59,6 +59,7 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
   SensorManager* _sensors;
 #ifdef PIN_BUZZER
   genericBuzzer buzzer;
+  uint8_t _buzzer_quiet_pref = 0;   // last applied prefs.buzzer_quiet (CLI "set buzzer")
 #endif
 #ifdef PIN_VIBRATION
   GenericVibration vibration;

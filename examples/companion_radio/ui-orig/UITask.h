@@ -39,6 +39,7 @@ class UITask : public AbstractUITask {
   bool _displayWasOn = false;  // Track display state before button press
   bool _sos_active = false;            // SOS alarm active (siren loops until short press)
   bool _buzzer_restore_quiet = false;  // restore quiet state after forced tone playback
+  uint8_t _buzzer_quiet_pref = 0;      // last applied prefs.buzzer_quiet (CLI "set buzzer")
   bool _sos_holding = false;           // click + hold SOS countdown running
   unsigned long _sos_hold_start = 0;   // countdown start
   unsigned long _sos_last_beep = 0;    // last countdown beep (LED blinks with it)
