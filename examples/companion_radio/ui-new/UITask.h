@@ -84,7 +84,14 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
   OnlineNode _online_nodes[ONLINE_CACHE_SIZE];
   unsigned long ui_started_at, next_batt_chck;
   uint8_t _low_batt_count;   // consecutive readings below AUTO_SHUTDOWN_MILLIVOLTS
-  int next_backlight_btn_check = 0;
+  unsigned long next_backlight_btn_check = 0;
+  unsigned long _backlight_off = 0;     // backlight button devices: light on until (ui.backlight_delay)
+#if UI_HAS_JOYSTICK
+  bool _buttons_locked = false;         // L1: joystick locked with Back double click (upstream v1.19)
+  unsigned long _unlock_until = 0;      // a joystick press before this unlocks
+  int  handleLocked(int ev, char key);
+  void lockButtons(bool lock);
+#endif
 #ifdef DISP_BACKLIGHT
   bool _backlight_on = false;           // current backlight state
   bool _backlight_initialized = false;  // set to true only after boot
@@ -208,6 +215,16 @@ public:
   void resetUnread()            { _num_unread = 0; }
   void setUnreadCount(int n)    { _num_unread = (n >= 0) ? n : 0; }  // set directly
   void clearFavoriteCache()     { _latest_fav_name[0] = 0; _latest_fav_time = 0; }
+
+  // display auto-off delay from the prefs ("set ui.auto_off_delay"), 0 = never
+  uint32_t autoOffMs() const { return (uint32_t)_node_prefs->ui_auto_off_delay * 1000UL; }
+  bool areButtonsLocked() const {
+#if UI_HAS_JOYSTICK
+    return _buttons_locked;
+#else
+    return false;
+#endif
+  }
 
   bool isBuzzerQuiet() {
 #ifdef PIN_BUZZER

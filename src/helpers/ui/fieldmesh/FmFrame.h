@@ -38,6 +38,7 @@ struct FmStatus {
   bool offgrid;
   bool blinkOn;                 // OLED: searching GPS ring blinks
   bool repeater, repWifi, repRoom;
+  bool locked;                  // L1: joystick locked (Back x2); last, so older initialisers stay valid
 };
 
 struct FmPageTab { const FmIcon* icon; };   // nullptr = warning triangle (SOS)
@@ -65,6 +66,10 @@ FM_NOINLINE inline int statusIcons(FmCanvas& c, int xr, int y, bool on, bool big
   int iy = y + (big ? 2 : 0);
   if (st.charging) { x -= 9; c.icon(x, iy, fmIcon8_bolt, on); }
   if (st.muted) { x -= 10; c.icon(x, iy, fmIcon8_volume_off, on); }
+  if (st.locked) {
+    static const uint8_t LOCK8[8] = { 0x3c, 0x42, 0x42, 0xff, 0xe7, 0xe7, 0xff, 0xff };   // padlock
+    x -= 10; c.bitmap(x, iy, LOCK8, 8, 8, on);
+  }
   if (st.gpsOn) {
     x -= 10;
     if (st.gpsFix) c.icon(x, iy, fmIcon8_target, on);

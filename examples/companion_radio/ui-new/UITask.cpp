@@ -159,6 +159,7 @@ static FmStatus fmStatusOf(UITask* task) {
   st.gpsFix = the_mesh.gpsCycle().hasFreshFix();
 #endif
   st.offgrid = the_mesh.isOffGridActive();
+  st.locked = task->areButtonsLocked();
   st.blinkOn = (millis() / 500) % 2 == 0;
   return st;
 }
@@ -419,7 +420,6 @@ class HomeScreen : public UIScreen {
   uint32_t disc_node_req_tag = 0;
   uint32_t disc_nodes_count = 0;
   uint32_t discovery_req_time = 0;
-  bool discovery_disp_names = true; // by default desplay names if available (removes SNR_O)
 #endif
 
   CayenneLPP sensors_lpp;
@@ -441,11 +441,8 @@ class HomeScreen : public UIScreen {
         sensors_nb ++;
       }
       sensors_scroll = sensors_nb > UI_RECENT_LIST_SIZE;
-#if AUTO_OFF_MILLIS > 0
-      next_sensors_refresh = millis() + 5000; // refresh sensor values every 5 sec
-#else
-      next_sensors_refresh = millis() + 60000; // refresh sensor values every 1 min
-#endif
+      // refresh sensor values every 5 sec, every minute if the display never turns off
+      next_sensors_refresh = millis() + (_task->autoOffMs() > 0 ? 5000 : 60000);
     }
   }
 
@@ -685,7 +682,7 @@ public:
       int n = (int)disc_nodes_count;
       for (int i = 0; i < n; i++) {
         auto d = &discovered[i];
-        if (d->name[0] != 0 && discovery_disp_names) fmDisplayName(names[i], sizeof(names[i]), d->name, d->pubkey_prefix);
+        if (d->name[0] != 0 && _node_prefs->ui_nd_name) fmDisplayName(names[i], sizeof(names[i]), d->name, d->pubkey_prefix);
         else mesh::Utils::toHex(names[i], d->pubkey_prefix, 4);
         rows[i].name = names[i];
         rows[i].snrOut = d->snr_out;
@@ -757,7 +754,8 @@ public:
       return true;
     }
     if (c == KEY_SELECT && _page == HomePage::DISCOVERY) {
-      discovery_disp_names = !discovery_disp_names;
+      _node_prefs->ui_nd_name = !_node_prefs->ui_nd_name;   // same setting as "set ui.nd_name"
+      the_mesh.savePrefs();
       return true;
     }
 #endif
@@ -970,11 +968,7 @@ public:
     _max_scroll = fmDrawMessage(c, f, a, m, _scroll);
     if (_scroll > _max_scroll) _scroll = _max_scroll;
 
-#if AUTO_OFF_MILLIS == 0
-    return 10000;
-#else
-    return 5000;
-#endif
+    return _task->autoOffMs() == 0 ? 10000 : 5000;
   }
 
   bool handleInput(char c) override {
@@ -1217,11 +1211,7 @@ public:
     FmMsgView m = { from, true, fmAge(_rtc->getCurrentTime(), _entry.timestamp), 0, 0,
                     fmMessageBody(_entry.msg, _entry.from_name) };
     fmDrawMessage(c, f, a, m, 0);
-#if AUTO_OFF_MILLIS == 0
-    return 10000;
-#else
-    return 5000;
-#endif
+    return _task->autoOffMs() == 0 ? 10000 : 5000;
   }
 
   bool handleInput(char c) override {
@@ -1814,7 +1804,8 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _sensors = sensors;
   _interfaceManager = serial;
   the_mesh.setFieldMeshUi(this);   // FieldMesh: onClockAdjusted
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _node_prefs = node_prefs;
+  _auto_off = millis() + autoOffMs();
 
 #if defined(PIN_USER_BTN)
   user_btn.begin();
@@ -1822,11 +1813,13 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #if defined(PIN_USER_BTN_ANA)
   analog_btn.begin();
 #endif
+#if defined(BACKLIGHT_BTN)
+  backlight_btn.begin();
+#endif
 
-  _node_prefs = node_prefs;
 
   if (_display != NULL) {
-    _display->turnOn();
+    _display->turnOn(_node_prefs->ui_max_partial);
   }
 
 #ifdef PIN_BUZZER
@@ -1933,7 +1926,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
   // we only want to show text messages on display, not cli data (incl. TXT_TYPE_CLI_COMMAND)
   if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
 
   // newMsg() only when app is NOT connected.
   // When connected, messages are handled on the phone — do not add to display history.
@@ -1951,7 +1944,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   const char* channel_name = channel_details.name;
 
   if (!hasConnection()) {
@@ -2080,17 +2073,45 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // display refresh logic
   if (_display != NULL) {
     if (!_display->isOn() && !hasConnection()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
     if (_display->isOn()) {
-      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _auto_off = millis() + autoOffMs();
       _next_refresh = 100;
+      if (_node_prefs->ui_backlight_on_msgs) {
+        _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+      }
     }
   }
 }
+
+#if UI_HAS_JOYSTICK
+// joystick locked: ignore it, except a press just after Back double click (unlock) - upstream v1.19
+int UITask::handleLocked(int ev, char key) {
+  if (ev == BUTTON_EVENT_NONE) return ev;
+  if (ev == BUTTON_EVENT_LONG_PRESS && millis() - ui_started_at < 8000) return ev;  // keep CLI rescue
+  if (_display != NULL && _display->isOn()) {   // if the screen is off, leave it off
+    if (key == KEY_ENTER && ev == BUTTON_EVENT_CLICK && millis() < _unlock_until) {
+      lockButtons(false);
+    } else {
+      checkDisplayOn(0);
+      showAlert(FM_T("Locked: Back x2"), 1200);
+    }
+  }
+  return BUTTON_EVENT_NONE;
+}
+
+// not saved: a restart always unlocks (as upstream)
+void UITask::lockButtons(bool lock) {
+  _buttons_locked = lock;
+  _unlock_until = 0;
+  checkDisplayOn(0);
+  showAlert(lock ? FM_T("Keys locked") : FM_T("Unlocked"), 800);
+}
+#endif
 
 void UITask::updateOnlineNode(const char* name, uint32_t timestamp) {
   if (!name || name[0] == 0) return;
@@ -2233,34 +2254,50 @@ void UITask::loop() {
   char c = 0;
 #if UI_HAS_JOYSTICK
   int ev = user_btn.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_ENTER);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_ENTER);       // short = confirm selection (in menus)
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_ENTER);      // long = context action (open menu, SOS etc.)
   }
   ev = joystick_up.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_PREV);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_PREV);        // up = previous entry in menu
   }
   ev = joystick_down.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_NEXT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_NEXT);        // down = next entry in menu
   }
   ev = joystick_left.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_LEFT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_LEFT);        // left = previous page
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_LEFT);
   }
   ev = joystick_right.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_RIGHT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_RIGHT);       // right = next page
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_RIGHT);
   }
   ev = back_btn.check();
-  if (ev == BUTTON_EVENT_CLICK) {
+  if (_buttons_locked && ev != BUTTON_EVENT_NONE
+      && ev != BUTTON_EVENT_TRIPLE_CLICK) {   // buzzer toggle still works while locked
+    checkDisplayOn(0);
+    if (ev == BUTTON_EVENT_DOUBLE_CLICK) {    // unlock needs a joystick press within 3 s
+      _unlock_until = millis() + 3000;
+      showAlert(FM_T("Now press joystick"), 3000);
+    } else {
+      showAlert(FM_T("Locked: Back x2"), 1200);
+    }
+  } else if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_BACK);       // single press = back navigation
+  } else if (ev == BUTTON_EVENT_DOUBLE_CLICK) {
+    lockButtons(true);                  // 2x = lock the joystick (pocket), as upstream
   } else if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
     c = handleTripleClick(KEY_SELECT);  // 3x = buzzer toggle
   }
@@ -2315,14 +2352,43 @@ void UITask::loop() {
   }
 #endif
 #if defined(BACKLIGHT_BTN)
+  // backlight button as upstream (v1.19): wakes the screen, light stays on for ui.backlight_delay,
+  // double click = full e-ink refresh (clears ghosting), triple click = screen off
   if (millis() > next_backlight_btn_check) {
-    bool touch_state = digitalRead(PIN_BUTTON2);
-#if defined(DISP_BACKLIGHT)
-    digitalWrite(DISP_BACKLIGHT, !touch_state);
-#elif defined(EXP_PIN_BACKLIGHT)
-    expander.digitalWrite(EXP_PIN_BACKLIGHT, !touch_state);
-#endif
-    next_backlight_btn_check = millis() + 300;
+    if (backlight_btn.isPressed()) {
+      if (_display != NULL && !_display->isOn()) {
+        _display->turnOn(_node_prefs->ui_max_partial);
+        _next_refresh = 0;
+      }
+      _auto_off = millis() + autoOffMs();
+      _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+    }
+    next_backlight_btn_check = millis() + 100;
+  }
+  int bev = backlight_btn.check();
+  if (_display != NULL && bev == BUTTON_EVENT_DOUBLE_CLICK) {
+    _display->forceFullRefresh();
+    _next_refresh = 0;
+  } else if (_display != NULL && bev == BUTTON_EVENT_TRIPLE_CLICK) {
+    _display->turnOff(true);
+    _backlight_off = 0;
+  }
+  {
+    bool backlight_state;
+    if (_node_prefs->ui_backlight_delay == -1) {
+      backlight_state = true;                       // always on
+    } else if (_node_prefs->ui_backlight_delay < -1) {
+      backlight_state = false;                      // always off
+    } else if (_node_prefs->ui_backlight_delay == 0) {
+      backlight_state = backlight_btn.isPressed();  // only while pressed
+    } else {
+      backlight_state = (millis() < _backlight_off);
+    }
+  #if defined(DISP_BACKLIGHT)
+    digitalWrite(DISP_BACKLIGHT, backlight_state);
+  #elif defined(EXP_PIN_BACKLIGHT)
+    expander.digitalWrite(EXP_PIN_BACKLIGHT, backlight_state);
+  #endif
   }
 #endif
 
@@ -2351,7 +2417,10 @@ void UITask::loop() {
 
   if (c != 0 && curr) {
     curr->handleInput(c);
-    _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
+    _auto_off = millis() + autoOffMs();   // extend auto-off timer
+    if (_node_prefs->ui_backlight_on_keys) {
+      _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+    }
     _next_refresh = 100;  // trigger refresh
   }
 
@@ -2413,20 +2482,22 @@ void UITask::loop() {
       }
       _display->endFrame();
     }
-#if AUTO_OFF_MILLIS > 0
+    if (_node_prefs->ui_auto_off_delay > 0) {
 #ifdef KEEP_DISPLAY_ON_USB
     // Opt-in: refresh the auto-off deadline while externally powered, so the
     // timer counts from the moment external power is removed. Off by default
     // because OLED panels burn in quickly; only enable for LCD targets or
     // where the display is replaceable.
     if (board.isExternalPowered()) {
-      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _auto_off = millis() + autoOffMs();
     }
 #endif
     if (millis() > _auto_off) {
-      _display->turnOff();
+      // e-ink: blank instead of the sleep symbol if set, but keep a shown message if wanted
+      bool msg_shown = (curr == msg_history || curr == fav_preview);
+      _display->turnOff(_node_prefs->ui_auto_off_blank && !(_node_prefs->ui_auto_off_keep_msgs && msg_shown));
     }
-#endif
+    }
   }
 
 #ifdef PIN_VIBRATION
@@ -2587,12 +2658,12 @@ void UITask::gotoChannelSelect() {
 void UITask::refreshDisplay() {
   if (_display != NULL) {
     if (!_display->isOn()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
-    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _auto_off = millis() + autoOffMs();
     _next_refresh = 100;
   }
 }
@@ -2608,13 +2679,13 @@ bool UITask::isOnRecentOrTrackingPage() const {
 char UITask::checkDisplayOn(char c) {
   if (_display != NULL) {
     if (!_display->isOn()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
       c = 0;
     }
-    _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
+    _auto_off = millis() + autoOffMs();   // extend auto-off timer
     _next_refresh = 0;  // trigger refresh
   }
   return c;
@@ -2623,7 +2694,7 @@ char UITask::checkDisplayOn(char c) {
 char UITask::handleLongPress(char c) {
   // 2.4: screens re-render only every few seconds now - redraw right after a long press action
   _next_refresh = 0;
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _auto_off = millis() + autoOffMs();
   if (millis() - ui_started_at < 8000) {   // long press in first 8 seconds since startup -> CLI/rescue
     the_mesh.enterCLIRescue();
     c = 0;   // consume event
@@ -2758,12 +2829,12 @@ void UITask::triggerSOS(const char* from, const char* text) {
 
   // Turn on display — always, even when phone is connected
   if (_display != NULL && !_display->isOn()) {
-    _display->turnOn();
+    _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
     digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
   }
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _auto_off = millis() + autoOffMs();
 
   // Enable buzzer (overrides quiet mode — SOS is an emergency)
 #ifdef PIN_BUZZER
