@@ -405,6 +405,8 @@ All MeshCore repeater commands work as usual. FieldMesh adds:
 
 A channel whose name contains "sos" is an SOS channel: `!SOS` messages there go to the board and the SOS tab. Up to 8 channels.
 
+All normal MeshCore repeater commands work as well, e.g. `set ro.password <pw>` (MeshCore 1.19): a login with this password may look at the repeater in the app but change nothing. It applies to the repeater, not to the room.
+
 </details>
 
 ## Building from source
