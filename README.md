@@ -15,17 +15,28 @@
   <a href="https://github.com/meshcore-dev/MeshCore"><img src="https://img.shields.io/badge/MESHCORE-v1.19.0-F2B544?style=for-the-badge&labelColor=0F1412" alt="Based on MeshCore v1.19.0"></a>
 </p>
 
-**Contents:** [Why FieldMesh?](#why-fieldmesh) · [Supported devices](#supported-devices) · [Install & update](#install--update) · [Using your device](#using-your-device) · [Features](#features) · [FieldMesh Repeater](#fieldmesh-repeater-station-g2) · [Building](#building-from-source) · [Limitations](#limitations--known-issues) · [FAQ](#faq)
+**Contents:** [New in 2.4](#new-in-24) · [Why FieldMesh?](#why-fieldmesh) · [Supported devices](#supported-devices) · [Install & update](#install--update) · [Using your device](#using-your-device) · [Features](#features) · [FieldMesh Repeater](#fieldmesh-repeater-station-g2-heltec-v4) · [Building](#building-from-source) · [Limitations](#limitations--known-issues) · [FAQ](#faq)
+
+## New in 2.4
+
+- **A new interface on the ThinkNode M1, Wio Tracker L1 and T-Echo** — icons in a sidebar (M1) or along the bottom (L1), bigger numbers, and a hint at the bottom of every screen telling you what the buttons do
+- **Group page** — all your favourites with distance, last heard and hops, and a detail page for each one
+- **Answer from the device** — reply to a favourite or write to them directly: with the keyboard on the L1, with quick replies on the M1. Direct messages are retried until delivered, like in the app
+- **SOS alarm** — shows who sent it, how far away they are and their battery level
+- **Based on MeshCore 1.19** — screen auto-off and backlight settings, key lock on the L1, hop counts and more
+- **Station G2 menu** in the same new style
+
+Older changes: [RELEASE.md](RELEASE.md).
 
 ## Why FieldMesh?
 
 MeshCore is a great platform, but some things that matter in the field require manual workarounds or aren't there at all. FieldMesh adds:
 
 - **Battery-friendly GPS tracking** — the GPS sleeps between fixes; your node sends its position when you move, plus a heartbeat every 10 minutes, to nodes in direct range only — no extra network load
-- **A tracking page** — your contacts' positions and distances at a glance
+- **A group page** — your favourites with distance, last heard and hops at a glance
 - **Off-Grid mode** — one press switches your group to its own frequency (picked automatically for your region) where every node relays
 - **SOS** — send and receive emergency alerts with a buzzer alarm, even if your phone isn't connected
-- **Messages without a phone** — read received messages on the device; write channel messages on the Wio Tracker L1
+- **Messages without a phone** — read messages on the device and answer your favourites: with a keyboard on the Wio Tracker L1, with quick replies on the ThinkNode M1
 - **FieldMesh Repeater** — turns a Station G2 or Heltec V4 into a base station for your camp: repeater, message board, SOS display, weather, sun times and a WiFi dashboard for phones
 
 The goal is a node you can put in your backpack, forget about, and trust that it's doing its job. More about the motivation in my [blog post](https://www.tobiasguertler.de/blog/en/fieldmesh).
@@ -95,31 +106,52 @@ The ESP32 has two app slots. An update from the dashboard is written to the slot
   <img src="docs/FieldMesh/images/ui_m1_sos_alarm.jpg" width="49%" alt="ThinkNode M1: incoming SOS alarm">
 </p>
 
-More pictures: [UI images](docs/FieldMesh/images/)
+All screens of the ThinkNode M1, Wio Tracker L1 and the repeater: [screens](docs/FieldMesh/screens/)
 
 ### ThinkNode M1, LilyGo T-Echo and Wio Tracker L1 (display)
 
-The T-Echo works like the ThinkNode M1.
+The T-Echo works like the ThinkNode M1. The bottom line of every screen shows what the buttons do right now.
 
-**Pages** (left to right): Messages · Recent · Tracking · Radio · GPS · Sensors (where available) · Repeater discovery · SOS
-
-| | ThinkNode M1 (one button) | Wio Tracker L1 (joystick) |
+| | ThinkNode M1 / T-Echo (one button) | Wio Tracker L1 (joystick) |
 |---|---|---|
-| Next / previous page | Short press / double press | Joystick right / left |
-| Page action | Long press | Long joystick press (short press on Messages, GPS and Repeater discovery) |
-| Buzzer on/off | Triple press | Triple press on the back button |
-| Back | — | Back button |
+| Next / previous page | Press / 2× press | Joystick right / left |
+| Page action | Hold | OK for harmless actions (messages, GPS, search), hold for anything others notice (advert, Group menu, Off-Grid, SOS) |
+| Menus and lists | Press = next, hold = select, 2× = back | Up / down, OK, Back button |
+| Buzzer on/off | 3× press | 3× Back button |
+| Key lock | — | 2× Back button; to unlock 2× Back, then press the joystick |
 
-| Page | Page action |
+| Page | What you see | Action |
+|---|---|---|
+| Start | New messages, nodes online (last 30 min), the latest favourite, GPS share and Off-Grid | Messages menu |
+| Heard | All nodes heard recently, newest first; a filled dot = heard in the last 30 min | Send an advert now |
+| Group | Your favourites, nearest first, with distance, last heard and hops | Menu: *All favourites* (detail page, write), *GPS share* on/off |
+| Radio | Frequency, mode, BW / SF / CR, TX power, noise floor; relay counters in Off-Grid | Off-Grid on/off |
+| GPS | Fix, position, satellites, altitude | GPS on/off |
+| Repeaters | Repeaters in direct range with the signal in both directions | Search |
+| SOS | | Send an SOS (two confirmations) |
+
+Devices with sensors also have a Sensors page. On an SOS alarm, hold (M1) or OK (L1) acknowledges it. A long press within the first 8 seconds after power-on starts the CLI rescue mode (upstream).
+
+**Light button** (ThinkNode M1, T-Echo): press = screen and light on, 2× = full E-Ink refresh (clears ghosting), 3× = screen off.
+
+<details>
+<summary><strong>Display settings (MeshCore 1.19)</strong></summary>
+
+Set on the companion command line, e.g. in CLI rescue mode (see above) with a serial terminal over USB:
+
+| Command | What it does |
 |---|---|
-| Messages | Message menu: all messages, favourites only, *Send Message* (L1) |
-| Recent | Send an advert now |
-| Tracking | *Outdoor Settings*: **GPS-Share** (tracking) and **Off-Grid** on/off |
-| GPS | GPS on/off |
-| Repeater discovery | Scan for repeaters in direct range |
-| SOS | Open the SOS send screen (two steps) |
+| `set ui.auto_off_delay <s>` | Screen off after s seconds without a key press (0 = never) |
+| `set ui.auto_off_blank 0` / `1` | E-Ink: keep the last picture when the screen turns off / clear it |
+| `set ui.auto_off_keep_msgs 0` / `1` | Do not clear the screen while a message is shown (1) |
+| `set ui.backlight_delay <s>` | Light after the light button: seconds; 0 = only while held, -1 = always on, -2 = off |
+| `set ui.backlight_on_keys 0` / `1` · `set ui.backlight_on_msgs 0` / `1` | Light also on every key / on new messages |
+| `set ui.max_partial <n>` | E-Ink: partial refreshes before a full one |
+| `set ui.nd_name 0` / `1` | Repeaters page: keys / names |
 
-In the message history a short press shows the next message, a long press clears all. On an SOS alarm, a long press acknowledges it. A long press within the first 8 seconds after power-on starts the CLI rescue mode (upstream).
+`get ui.…` shows the current value.
+
+</details>
 
 **ThinkNode M1 GPS switch:** the GPS only runs when the hardware switch **and** the GPS setting are on. Turning the switch on also turns the setting on.
 
@@ -173,7 +205,7 @@ To check the Off-Grid state: press 5× and listen (ascending = was off, now on; 
 
 ### GPS Tracking & Auto-Advert
 
-FieldMesh separates two things that stock MeshCore conflates: *when did I last hear from this node* and *when did this node last have a GPS fix*. The **RECENT** page shows all recently heard nodes. The **TRACKING** page shows only nodes that have sent a GPS position, with the distance to you — green (< 5 min) or yellow (older). Only contacts marked as favourites in the MeshCore app appear on the Tracking page (max. 3).
+The **Heard** page shows every node heard recently. The **Group** page shows your favourites (contacts with a star in the MeshCore app), nearest first, with the distance to you, when they were last heard and how many hops away they are. The menu lists all of them; the detail page per favourite adds their coordinates and status and lets you write to them. The distance needs a position from them and a fresh fix of your own.
 
 **GPS duty cycle.** While GPS is on, the receiver takes a fix every 2 minutes and sleeps in between — the same approach Meshtastic uses. The search time adapts to the sky the receiver can see (short indoors, longer under open sky), and all satellite systems the chip supports (GPS, GLONASS, Galileo, BeiDou) are used. On the T1000-E this gave about 2–2½ days with GPS on in our tests (no exact current measurement). Devices whose GPS cannot be switched off keep it running.
 
@@ -190,7 +222,7 @@ In normal mode adverts are sent **zero-hop** — they only reach nodes in direct
 
 ### Off-Grid Mode
 
-One press switches your node to a **separate Off-Grid frequency** and turns on **Client Repeat**, so every FieldMesh node in your group relays for the others — useful in the mountains, at a festival or anywhere without mesh infrastructure. Your normal radio settings are saved and restored when you switch back. Switching sends an advert right away so nearby nodes know.
+A long press on the **Radio** page (5× on the T1000-E and X1) switches your node to a **separate Off-Grid frequency** and turns on **Client Repeat**, so every FieldMesh node in your group relays for the others — useful in the mountains, at a festival or anywhere without mesh infrastructure. Your normal radio settings are saved and restored when you switch back. Switching sends an advert right away so nearby nodes know. The app's *Repeat* switch stays in step: turning Repeat off in the app brings your normal settings back, like switching Off-Grid off on the device.
 
 The region is picked automatically from your normal frequency — one firmware for all regions:
 
@@ -201,13 +233,7 @@ The region is picked automatically from your normal frequency — one firmware f
 
 Off-Grid does not overlap with your normal MeshCore network: the EU/UK Narrow preset, for example, runs on 869.618 MHz / BW62.5 — there is a ~62 kHz gap. In Off-Grid you only see nodes that are also in Off-Grid.
 
-FieldMesh also corrects the Client Repeat frequency ranges of upstream MeshCore to legal values:
-
-| Region | Range |
-|---|---|
-| EU 433 MHz | 433.050 – 434.790 MHz |
-| EU 869 MHz | 869.400 – 869.650 MHz (sub-band g3) |
-| US/AU 915 MHz | 915.000 – 928.000 MHz |
+FieldMesh also limits the Client Repeat frequency ranges of upstream MeshCore to legal values: EU 433.050–434.790 MHz, EU 869.400–869.650 MHz (sub-band g3), US/AU 915–928 MHz.
 
 > [!WARNING]
 > Off-Grid has no frequency for other regions (e.g. India, Japan, Korea). Do not use Off-Grid there.
@@ -216,11 +242,11 @@ FieldMesh also corrects the Client Repeat frequency ranges of upstream MeshCore 
 
 With many devices close together (festival, camp, ski area) everyone relaying at once used to fill the channel. FieldMesh uses the **managed flooding of Meshtastic**: devices wait for a free channel, devices that hear the sender weakly (further away) relay first, and a device drops its relay of an **advert** if it hears that another one already sent it. **Messages and SOS are always relayed.** A FieldMesh Repeater relays last, so a badly placed box fills gaps instead of talking over the group. In our simulations 20 devices got the delivery that 10 devices had before, with half the airtime.
 
-What you notice: messages take a few seconds longer per hop (about 1–22 s instead of 0–4 s), and direct messages get more time for the delivery confirmation. Counters: RADIO page on the ThinkNode M1 (`Flood TX`, `Relay skip`), `Skip` on the Wio Tracker L1, dashboard → Network on the repeater. Normal operation (Off-Grid off) is unchanged, and older FieldMesh or stock MeshCore devices in the same Off-Grid network keep working.
+What you notice: messages take a few seconds longer per hop (about 1–22 s instead of 0–4 s), and direct messages get more time for the delivery confirmation. Counters: Radio page (`Flood TX`, `Relay skipped`; `Skip` on the Wio Tracker L1), dashboard → Network on the repeater. Normal operation (Off-Grid off) is unchanged, and older FieldMesh or stock MeshCore devices in the same Off-Grid network keep working.
 
 ### SOS
 
-On the SOS page, a long press opens a two-step confirmation screen (protection against accidental triggering). On the T1000-E: click once, then press again and hold for 5 seconds (see [T1000-E](#t1000-e-no-display)). FieldMesh sends to the channel whose name contains "sos" (case-insensitive, e.g. `#sos`) — set one up in the MeshCore app first. The message carries your position and battery level:
+On the SOS page, a long press opens a two-step confirmation (protection against accidental triggering). On the T1000-E: click once, then press again and hold for 5 seconds (see [T1000-E](#t1000-e-and-meshtracker-x1-no-display)). FieldMesh sends to the channel whose name contains "sos" (case-insensitive, e.g. `#sos`) — set one up in the MeshCore app first. The message carries your position and battery level:
 
 ```
 !SOS 48.7758,9.1829 bat78%
@@ -229,21 +255,18 @@ On the SOS page, a long press opens a two-step confirmation screen (protection a
 
 The position is used if the last fix is at most 2 minutes old. Sending an SOS switches the GPS on if it was off, and it stays on afterwards. For 10 minutes after sending, the GPS runs without pause; if the first SOS went out without a position, it is sent once more as soon as a fix is available. ThinkNode M1: if the hardware GPS switch is off, the display shows "GPS switch is off!" — turn it on within the 10 minutes and the SOS is still resent with position. Switching Off-Grid on or off (or changing the radio settings) drops a pending resend, so it never goes out into a network that did not get the first SOS.
 
-**Receiving:** an `!SOS` message **in an SOS channel** triggers a buzzer alarm that overrides quiet mode and loops until you acknowledge it. The alert screen shows the sender's name (the T1000-E LED blinks fast); normal messages are held back while the alarm is active. `!SOS` in any other channel (e.g. Public) is shown as a normal message — no alarm.
+**Receiving:** an `!SOS` message **in an SOS channel** triggers a buzzer alarm that overrides quiet mode and loops until you acknowledge it. The alarm fills the screen with the sender's name, their distance (if your own fix is fresh, otherwise their coordinates) and their battery level; the T1000-E LED blinks fast. Normal messages are held back while the alarm is active. `!SOS` in any other channel (e.g. Public) is shown as a normal message — no alarm.
 
 ### Messages without a phone
 
-**Message history (all devices with a display).** Received messages are kept in RAM (up to 32) and can be read on the device. The home screen shows an unread counter and the latest message from a favourite. The message menu filters for all messages or favourites only. The history shows one message at a time, newest first, with sender, channel or `[DM]`, time and text. When you have stepped through all unread messages, the display returns to the home screen.
+**Reading (all devices with a display).** While the app is not connected, received messages are kept on the device (up to 32, in RAM). The Start page shows how many are new and the latest favourite; a message from a favourite pops up by itself. The Messages menu shows all messages or favourites only, one at a time, newest first, with sender, channel or `[DM]`, time and text; long messages scroll. Stepping on removes the message you have read from the device; *Delete all* is in the menu. The MeshCore app always gets every message, whatever you read or delete on the device.
 
-What you read or clear on the device never affects the MeshCore app — the app still gets all messages.
+**Answering and writing.** A message from a favourite can be answered right from the message or the pop-up — a channel message goes back to the same channel, a direct message as a direct message. To start a direct message: Group → menu → *All favourites* → pick one → detail page.
 
-**Writing messages (Wio Tracker L1).** Message menu → *Send Message*:
+- **Wio Tracker L1:** a keyboard, up to 20 characters — OK types, holding OK sends. *Send message* in the Messages menu writes to a channel.
+- **ThinkNode M1, T-Echo:** six quick replies (OK, On my way, Wait for me, Where are you?, At the meeting point, Need help), in English or German — switch under *Quick replies* in the Messages menu.
 
-1. Choose a channel with the joystick.
-2. Pick the characters one by one (left/right, short press confirms); a long press sends.
-3. "Sent!" is shown, then the message history.
-
-Up to 20 characters, channels only (no direct messages).
+Direct messages are retried like in the app: four times direct and once as flood, or three floods if no path is known. The detail page shows `sending 2/5`, `delivered` or `failed`. What you send does not appear in the message history.
 
 ### Identity backup
 
@@ -251,7 +274,7 @@ FieldMesh keeps a copy of the node identity (`/_main.id`) and settings (`/prefs.
 
 A factory reset from the app or CLI also clears the backup — that is how you really start over. BLE pairings are not part of the backup.
 
-### Block list (v2.3)
+### Block list
 
 A node that keeps flooding adverts — for example with a fake position that zooms your map out — can be blocked. Its adverts are then ignored: it is not added as a contact again and does not show up in the app or on the device. Only your device ignores it; in Off-Grid you still relay its packets for the others.
 
@@ -283,7 +306,7 @@ The FieldMesh Repeater turns a **Station G2** or a **Heltec V4** into a base sta
 - **SOS on the board** — SOS messages heard in your SOS channels appear on the board and in the dashboard
 - **WiFi dashboard** — an open WiFi for phones with board, SOS, nodes (list and radar), network statistics and setup
 - **Weather** — phones in the WiFi that have mobile data load a 48 h forecast for the box; `!weather` (or `!wetter` in German) answers in the room even when nobody has internet out in the field
-- **Sun times** (v2.3) — `!sun` (or `!sonne` in German) gives sunrise, sunset and how long there is light outside, computed on the box from its position, completely offline
+- **Sun times** — `!sun` (or `!sonne` in German) gives sunrise, sunset and how long there is light outside, computed on the box from its position, completely offline
 
 FieldMesh never changes the transmit power — keep the manufacturer's recommended setting for your board.
 
@@ -298,7 +321,7 @@ FieldMesh never changes the transmit power — keep the manufacturer's recommend
 
 ### Menu on the display
 
-Station G2 and Heltec V4 with OLED. Short press = next page, long press = action. The display always wakes up on the status page.
+Station G2 and Heltec V4 with OLED. Short press = next page, double press = previous page, long press = action. The display always wakes up on the status page.
 
 | Page | Long press |
 |---|---|
@@ -359,7 +382,7 @@ Wetter: 16°, meist sonnig. Regen ab 17 Uhr (80 %). Nacht 8°, morgen 8–16°.
 
 The answer gives the weather now, the most important event of the next 12 hours (thunderstorm, rain or snow, "possible" from 30 %, otherwise how long it stays dry), gusts above 50 km/h, the night low and tomorrow's range, and the age of the data when it is older than 6 hours. The weather location is the box position, or other coordinates set in *Setup* or with `set weather.loc`.
 
-### Sun times (v2.3)
+### Sun times
 
 `!sun` (English) and `!sonne` (German) answer on the board with sunrise, sunset and **daylight until** — the end of civil twilight, when it gets too dark outside without a lamp. Add `tomorrow` / `morgen` for the next day:
 
@@ -443,7 +466,7 @@ pio run -e Station_G2_fieldmesh_repeater -t mergebin     # firmware-merged.bin =
 Your own builds show the FieldMesh version **dev**. To put a version on them, set it as a build flag (the release workflow does the same):
 
 ```
-PLATFORMIO_BUILD_FLAGS="-DFIELDMESH_VERSION='\"v2.3.0-mybuild\"'" pio run -e ThinkNode_M1_companion_radio_ble
+PLATFORMIO_BUILD_FLAGS="-DFIELDMESH_VERSION='\"v2.4.0-mybuild\"'" pio run -e ThinkNode_M1_companion_radio_ble
 ```
 
 **Which version is on my device?** The splash screen shows it (devices with a display). In the app the firmware version reads like `v1.19.0-fm2.4.0` (MeshCore 1.19.0, FieldMesh 2.4.0) – also on devices without a display; on the repeater also via `ver` and on the dashboard (Network).
@@ -457,10 +480,10 @@ The code is written to be portable: hardware-specific pins are in `variant.h`, t
 - Prebuilt firmware only for devices tested on hardware: ThinkNode M1, Wio Tracker L1 Pro, T1000-E and Station G2 (by me), LilyGo T-Echo, MeshTracker X1 and Heltec V4 (by the community)
 - Off-Grid knows EU/UK and US/AU frequencies only — do not use it in other regions (e.g. India, Japan, Korea)
 - SOS needs a channel whose name contains "sos" — for sending and for the alarm
-- The Tracking page shows at most 3 contacts (favourites in the MeshCore app)
+- The Group page shows favourites only (star in the MeshCore app)
 - The block list holds up to 8 nodes and is managed from the app only
 - The message history is RAM-only — it is empty after a restart (on purpose)
-- Writing messages on the device: Wio Tracker L1 only, channels only (no direct messages)
+- Writing on the device: free text only on the Wio Tracker L1 (20 characters); the ThinkNode M1 and T-Echo send quick replies to favourites. Sent messages are not shown in the history
 - Repeater: switching from a stock repeater changes the partition table — back up the key first (see [Install & update](#install--update))
 - Repeater: the dashboard WiFi is open (no password) — anyone in range can read the board and see node positions; setup actions need the admin password
 - Repeater: weather only arrives when a phone with mobile data opens the dashboard; some Android phones keep all traffic on the box WiFi and cannot load it
@@ -508,42 +531,23 @@ The box probably runs from its second app slot after an update from the dashboar
 ### Tracking & GPS
 
 <details>
-<summary><strong>Why do I not see some nodes on the Tracking page?</strong></summary>
+<summary><strong>Why is someone missing on the Group page, or shown without a distance?</strong></summary>
 
-The Tracking page only shows nodes that
-
-- have sent a GPS position (GPS on, with a fix, and GPS-Share on), and
-- are marked as favourites in the MeshCore app.
-
-It shows at most 3 nodes, so the display stays readable in the field; newer adverts can replace older entries. A node that is on the Recent page but not on Tracking has most likely sent no position or is not a favourite.
+The Group page only shows favourites — star the contact in the MeshCore app. A distance needs a position from them (GPS and GPS share on, with a fix) and a fresh fix of your own; otherwise you see "no position" or `---`.
 
 </details>
 
 <details>
 <summary><strong>Why is my own position not shown or sent?</strong></summary>
 
-Your device needs a GPS fix. Check that GPS is on (long press on the GPS page, 4× press on the T1000-E — switches tracking on too — and the hardware switch on the ThinkNode M1) and that the GPS page does not show "NO FIX". For tracking, GPS-Share must be on too (Tracking page → *Outdoor Settings*, or location sharing in the MeshCore app).
-
-</details>
-
-<details>
-<summary><strong>How often is my position sent?</strong></summary>
-
-With GPS-Share on: at the first fix, after moving 100 m (at most every 2 min), and every 10 minutes as a heartbeat. Details: [GPS Tracking & Auto-Advert](#gps-tracking--auto-advert).
-
-</details>
-
-<details>
-<summary><strong>Why are my positions not forwarded through the mesh?</strong></summary>
-
-In normal mode, position adverts are sent zero-hop (direct range only) to keep load off the wider network. In Off-Grid mode they are flooded through your group.
+Your device needs a GPS fix. Check that GPS is on (GPS page; 4× press on the T1000-E — switches tracking on too — and the hardware switch on the ThinkNode M1) and that the GPS page shows a fix. For tracking, GPS share must be on too (Group page → menu, or location sharing in the MeshCore app).
 
 </details>
 
 <details>
 <summary><strong>Why does my GPS show no fix for a moment?</strong></summary>
 
-The GPS sleeps between fixes to save battery and wakes up shortly before the next one (every 2 minutes). Indoors it only searches briefly; under open sky it searches longer. Open the GPS or Tracking page to keep it awake while the display is on.
+The GPS sleeps between fixes to save battery and wakes up shortly before the next one (every 2 minutes). Indoors it only searches briefly; under open sky it searches longer. Open the GPS page to keep it awake while the display is on.
 
 </details>
 
@@ -586,26 +590,19 @@ Create a channel whose name contains "sos" (e.g. `#sos`) in the MeshCore app —
 
 </details>
 
-<details>
-<summary><strong>What happens when an SOS is received?</strong></summary>
-
-In an SOS channel the device sounds an alarm, even in quiet mode, until you acknowledge it (long press; one press on the T1000-E). `!SOS` in other channels is a normal message. Details: [SOS](#sos).
-
-</details>
-
 ### Messages
 
 <details>
 <summary><strong>Where are received messages stored? Does clearing them affect the app?</strong></summary>
 
-Up to 32 messages are kept in RAM and are gone after a restart — on purpose, the device is not a message store. The history on the device is only a display copy: reading or clearing it never affects the MeshCore app, which still gets all messages. The unread counter on the home screen counts the messages you have not stepped through on the device.
+Up to 32 messages are kept in RAM and are gone after a restart — on purpose, the device is not a message store. The history on the device is only a display copy: reading or clearing it never affects the MeshCore app, which still gets all messages. The counter on the Start page counts the messages you have not stepped through on the device.
 
 </details>
 
 <details>
 <summary><strong>Can I send messages without the app?</strong></summary>
 
-On the Wio Tracker L1: message menu → *Send Message*, choose a channel, write with the joystick (up to 20 characters). Channels only — direct messages need the app. The ThinkNode M1 (one button) cannot write messages.
+Yes. The Wio Tracker L1 writes to channels and to favourites with its keyboard (up to 20 characters); the ThinkNode M1 and T-Echo answer favourites with quick replies. See [Messages without a phone](#messages-without-a-phone).
 
 </details>
 
