@@ -7,7 +7,7 @@
 
 <p align="center"><b>A MeshCore firmware fork optimized for outdoor use — festivals, hiking, off-grid events, and situations where you need your radio network to do more than stock MeshCore offers.</b></p>
 
-<p align="center"><img src="docs/FieldMesh/images/hero_mountain.jpg" width="100%"></p>
+<p align="center"><img src="docs/FieldMesh/images/hero_m1_l1.jpg" width="100%" alt="ThinkNode M1 and Wio Tracker L1 running FieldMesh"></p>
 
 <p align="center">
   <a href="https://fieldmesh-radio.github.io/FieldMesh/"><img src="https://img.shields.io/badge/WEB%20FLASHER-INSTALL-F2B544?style=for-the-badge&labelColor=0F1412" alt="Web Flasher: install"></a>
@@ -87,9 +87,12 @@ The ESP32 has two app slots. An update from the dashboard is written to the slot
 ## Using your device
 
 <p align="center">
-  <img src="docs/FieldMesh/images/ui_sos.jpg" width="32%">
-  <img src="docs/FieldMesh/images/ui_messages.jpg" width="32%">
-  <img src="docs/FieldMesh/images/ui_settings.jpg" width="32%">
+  <img src="docs/FieldMesh/images/ui_l1_messaging.jpg" width="49%" alt="Wio Tracker L1: writing a channel message without a phone">
+  <img src="docs/FieldMesh/images/ui_m1_group_tracking.jpg" width="49%" alt="ThinkNode M1: group page with distance and hops">
+</p>
+<p align="center">
+  <img src="docs/FieldMesh/images/ui_m1_offgrid.jpg" width="49%" alt="ThinkNode M1: radio page in Off-Grid mode">
+  <img src="docs/FieldMesh/images/ui_m1_sos_alarm.jpg" width="49%" alt="ThinkNode M1: incoming SOS alarm">
 </p>
 
 More pictures: [UI images](docs/FieldMesh/images/)
