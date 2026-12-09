@@ -292,7 +292,9 @@ FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea&
       int w = FmCanvas::textWidth(fmHelvB10, FM_T("Off-Grid")) + 8;
       rfill(c, a.x, y, w, 15); c.text(fmHelvB10, a.x + 4, y + 1, FM_T("Off-Grid"), false);
     } else c.text(cap, a.x, y, FM_T("Normal network"));
-    y += 20;
+    // Off-Grid has two more rows: tighter spacing so the last row stays above the hint line
+    const int rowP = r.offgrid ? 15 : 17;
+    y += r.offgrid ? 18 : 20;
     const int gap = 4, tw = (a.w - 2 * gap) / 3, th = 34;
     char sf[8], cr[8];
     snprintf(sf, sizeof(sf), "%d", r.sf); snprintf(cr, sizeof(cr), "%d", r.cr);
@@ -304,14 +306,14 @@ FM_NOINLINE inline void fmDrawRadio(FmCanvas& c, const FmFonts& f, const FmArea&
       textCB(c, *f.bold, x, tw, y + 3, vals[i]);
       textCB(c, cap, x, tw, y + 17, labs[i]);
     }
-    y += th + 5;
+    y += th + (r.offgrid ? 3 : 5);
     snprintf(t, sizeof(t), "%d dBm", r.txDbm);
-    c.text(cap, a.x, y + 1, FM_T("TX power")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    c.text(cap, a.x, y + 1, FM_T("TX power")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += rowP;
     snprintf(t, sizeof(t), "%d dBm", r.noiseDbm);
-    c.text(cap, a.x, y + 1, FM_T("Noise floor")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+    c.text(cap, a.x, y + 1, FM_T("Noise floor")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += rowP;
     if (r.offgrid) {
       snprintf(t, sizeof(t), "%u", (unsigned)r.floodTx);
-      c.text(cap, a.x, y + 1, FM_T("Flood TX")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += 17;
+      c.text(cap, a.x, y + 1, FM_T("Flood TX")); textR(c, *f.bold, a.x + a.w, y - 1, t); y += rowP;
       snprintf(t, sizeof(t), "%u", (unsigned)r.relaySkipped);
       c.text(cap, a.x, y + 1, FM_T("Relay skipped")); textR(c, *f.bold, a.x + a.w, y - 1, t);
     }
