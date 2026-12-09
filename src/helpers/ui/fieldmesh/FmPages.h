@@ -6,8 +6,37 @@
 // Names passed in must already be display names (fmDisplayName: Latin-1 only, key fallback).
 
 #include "FmFrame.h"
+#include "FmLogoData.h"
 
 #define FM_ONLINE_SECS 1800   // "online" = heard within 30 min (same window as the Start page counter)
+
+// ---------------------------------------------------------------- start screen (splash)
+// Logo, FieldMesh version, the MeshCore version it is based on and the build date. No frame.
+FM_NOINLINE inline void fmDrawSplash(FmCanvas& c, const FmFonts& f, const char* fmVersion,
+                                     const char* mcVersion, const char* buildDate) {
+  using namespace fm;
+  char t[40];
+  snprintf(t, sizeof(t), "MeshCore %s", mcVersion);
+  const int cx = c.width() / 2;
+  if (f.large) {
+    const FmIcon& logo = fmLogoLarge;
+    int y = 58;
+    c.icon(cx - logo.w / 2, y, logo);
+    y += logo.h + 22;
+    const FmFont& vf = FmCanvas::textWidth(*f.title, fmVersion) <= c.width() - 8 ? *f.title : *f.bold;
+    textC(c, vf, cx, y, fmVersion);
+    y += 24;
+    textC(c, *f.cap, cx, y, t);
+    textC(c, *f.cap, cx, c.height() - 22, buildDate);
+  } else {
+    const FmIcon& logo = fmLogoSmall;
+    c.icon(cx - logo.w / 2, 4, logo);
+    const FmFont& vf = FmCanvas::textWidth(*f.bold, fmVersion) <= c.width() ? *f.bold : *f.body;
+    textC(c, vf, cx, 28, fmVersion);
+    textC(c, *f.body, cx, 40, t);
+    textC(c, *f.body, cx, 52, buildDate);
+  }
+}
 
 // ---------------------------------------------------------------- empty state
 FM_NOINLINE inline void fmDrawEmpty(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmIcon& ic16, const FmIcon& ic8, const char* t) {

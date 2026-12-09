@@ -323,58 +323,9 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    if (display.height() >= 128) {
-      // ── Large display (M1/M5, 200px) — two-group layout ─────────────
-      // upper group: logo + version + date
-      int logoWidth = 128;
-      display.setColor(UIColor::primary_txt);
-      display.drawXbm((display.width() - logoWidth) / 2, 4, meshcore_logo, logoWidth, 13);
-
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(2);
-      display.drawTextCentered(display.width() / 2, 22, _version_info);
-
-      display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, 42, FIRMWARE_BUILD_DATE);
-
-      // Intentional gap in the middle (42..110)
-
-      // lower group: "FieldMesh" large, the version right below
-      display.setTextSize(3);
-      display.setColor(UIColor::primary_txt);
-      display.drawTextCentered(display.width() / 2, display.height() - 42, "FieldMesh");
-
-      // FieldMesh version, set by the release workflow; long test/dev names in small text
-      display.setTextSize(2);
-      display.setColor(UIColor::primary_txt);
-      if (display.getTextWidth(FIELDMESH_VERSION) > display.width()) display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, display.height() - 20, FIELDMESH_VERSION);
-    } else {
-      // ── Small display (L1/Heltec V3/T-Echo, 64/80px) — upstream layout ───────
-      int logoWidth = 128;
-      display.setColor(UIColor::corp_blue);
-      display.drawXbm((display.width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
-
-      // FieldMesh version instead of the meshcore website; only the version if too wide
-      char fm_line[40];
-      snprintf(fm_line, sizeof(fm_line), "FieldMesh %s", FIELDMESH_VERSION);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 22,
-          display.getTextWidth(fm_line) <= display.width() ? fm_line : FIELDMESH_VERSION);
-
-      // MeshCore version the build is based on
-      char mc_line[32];
-      snprintf(mc_line, sizeof(mc_line), "MeshCore %s", _version_info);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 35, mc_line);
-
-      display.setColor(UIColor::secondary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 48, FIRMWARE_BUILD_DATE);
-    }
-
+    // 2.4: logo, FieldMesh version (set by the release workflow), MeshCore version, build date
+    FmCanvas c = fmBegin(display);
+    fmDrawSplash(c, fmFontsFor(c), FIELDMESH_VERSION, _version_info, FIRMWARE_BUILD_DATE);
     return 1000;
   }
 
