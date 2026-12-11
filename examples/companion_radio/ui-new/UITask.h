@@ -21,8 +21,10 @@ struct AdvertPath;  // forward declaration for countOnlineNodesExcluding
   #include <helpers/ui/GenericVibration.h>
 #endif
 
-#include "../AbstractUITask.h"
-#include "../NodePrefs.h"
+#include <helpers/BaseChatMesh.h>
+#include <helpers/ui/AbstractUITask.h>
+#include <helpers/CompanionNodePrefs.h>
+#include "../FieldMeshUiListener.h"   // FieldMesh: onClockAdjusted
 
 // upstream repeater discovery screen
 #ifdef UI_NO_DISCOVER_SCREEN
@@ -49,12 +51,15 @@ struct DiscoveredNode {
 };
 #endif
 
-class UITask : public AbstractUITask {
+#include "../DmRetry.h"   // FieldMesh 2.4: direct messages written on the device
+
+class UITask : public AbstractUITask, public FieldMeshUiListener {
   // ── Private Member ─────────────────────────────────────────────────────────
   DisplayDriver* _display;
   SensorManager* _sensors;
 #ifdef PIN_BUZZER
   genericBuzzer buzzer;
+  uint8_t _buzzer_quiet_pref = 0;   // last applied prefs.buzzer_quiet (CLI "set buzzer")
 #endif
 #ifdef PIN_VIBRATION
   GenericVibration vibration;
@@ -79,7 +84,14 @@ class UITask : public AbstractUITask {
   OnlineNode _online_nodes[ONLINE_CACHE_SIZE];
   unsigned long ui_started_at, next_batt_chck;
   uint8_t _low_batt_count;   // consecutive readings below AUTO_SHUTDOWN_MILLIVOLTS
-  int next_backlight_btn_check = 0;
+  unsigned long next_backlight_btn_check = 0;
+  unsigned long _backlight_off = 0;     // backlight button devices: light on until (ui.backlight_delay)
+#if UI_HAS_JOYSTICK
+  bool _buttons_locked = false;         // L1: joystick locked with Back double click (upstream v1.19)
+  unsigned long _unlock_until = 0;      // a joystick press before this unlocks
+  int  handleLocked(int ev, char key);
+  void lockButtons(bool lock);
+#endif
 #ifdef DISP_BACKLIGHT
   bool _backlight_on = false;           // current backlight state
   bool _backlight_initialized = false;  // set to true only after boot
@@ -103,7 +115,16 @@ class UITask : public AbstractUITask {
   UIScreen* msg_history;    // message history (one message per view)
   UIScreen* msg_filter;     // filter/navigation screen
   UIScreen* fav_preview;    // favourite popup (most recent message from a favourite)
-  UIScreen* outdoor_menu;
+  UIScreen* outdoor_menu;   // Group menu (all favourites, GPS share, Off-Grid)
+  UIScreen* fav_list;       // favourites list and contact details (2.4)
+  UIScreen* quick_reply;    // quick replies for a direct message (one-button boards, 2.4)
+
+  // direct message written on the device: one at a time, retried like the app (DmRetry.h)
+  FmDmRetry _dm;
+  uint8_t _dm_key[32];
+  char _dm_text[72];
+  UIScreen* _dm_return = nullptr;   // screen to go back to after writing
+  void dmLoop();
   UIScreen* sos_alert;      // SOS alarm screen (received)
   UIScreen* sos_send;       // SOS send screen
 #if UI_HAS_JOYSTICK
@@ -123,7 +144,7 @@ class UITask : public AbstractUITask {
 public:
   // ── Public Interface ───────────────────────────────────────────────────────
 
-  UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial), _display(NULL), _sensors(NULL) {
+  UITask(mesh::MainBoard* board, DisplayDriver* display = NULL) : AbstractUITask(board), _display(display), _sensors(NULL) {
     next_batt_chck = _next_refresh = 0;
     _low_batt_count = 0;
     _msgcount = 0;
@@ -133,9 +154,13 @@ public:
     _latest_fav_name[0] = 0;
     _latest_fav_time = 0;
     memset(_online_nodes, 0, sizeof(_online_nodes));
+    memset(_dm_key, 0, sizeof(_dm_key));
+    _dm_text[0] = 0;
   }
 
-  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs);
+  // same signature as the upstream UITasks (main.cpp); mesh, ver and build_date are not needed here
+  void begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+             BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date);
 
   // setCurrScreen public — screen classes can navigate directly
   void setCurrScreen(UIScreen* c);
@@ -143,6 +168,23 @@ public:
   // Navigation helpers
   void gotoHomeScreen()    { setCurrScreen(home); }
   void gotoMsgFilter()     { setCurrScreen(msg_filter); }  // used by MsgComposeScreen::_doSend()
+  void gotoGroupMenu()     { setCurrScreen(outdoor_menu); }
+  void gotoFavList();      // impl. in .cpp (FavListScreen is not known in the header)
+  // write a direct message (quick replies / keyboard), then go back to 'back' (nullptr = home)
+  void gotoQuickReply(const uint8_t* pub_key, const char* name, UIScreen* back);
+#if UI_HAS_JOYSTICK
+  void gotoComposeDirect(const uint8_t* pub_key, const char* name, UIScreen* back);
+#endif
+  void returnFromDirect()  { setCurrScreen(_dm_return ? _dm_return : home); }
+  // reply to a favourite: opens quick replies (one button) or the keyboard (joystick)
+  bool replyTo(const uint8_t* key_prefix, const char* name, UIScreen* back);
+  bool replyToChannel(uint8_t channel_idx, UIScreen* back);   // answer in the channel of the message
+  void toggleOffGrid();   // 2.4: Radio page, long press
+
+  // direct messages (2.4): start sending (false while another one is still being sent)
+  bool startDirectMessage(const uint8_t* pub_key, const char* text);
+  // state text for this contact ("sending 2/5 (flood)", "delivered", "failed"), nullptr if none
+  const char* directMessageState(const uint8_t* pub_key, char* buf, size_t sz) const;
 #if UI_HAS_JOYSTICK
   void gotoChannelSelect();  // loads channels and switches to channel_select (impl. in .cpp)
 #endif
@@ -174,6 +216,16 @@ public:
   void setUnreadCount(int n)    { _num_unread = (n >= 0) ? n : 0; }  // set directly
   void clearFavoriteCache()     { _latest_fav_name[0] = 0; _latest_fav_time = 0; }
 
+  // display auto-off delay from the prefs ("set ui.auto_off_delay"), 0 = never
+  uint32_t autoOffMs() const { return (uint32_t)_node_prefs->ui_auto_off_delay * 1000UL; }
+  bool areButtonsLocked() const {
+#if UI_HAS_JOYSTICK
+    return _buttons_locked;
+#else
+    return false;
+#endif
+  }
+
   bool isBuzzerQuiet() {
 #ifdef PIN_BUZZER
     return buzzer.isQuiet();
@@ -191,17 +243,19 @@ public:
   void playSOSAlarm();
   void stopBuzzer();
 
-  // MyMesh::Listener
+  // MeshEventListener
   void onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t txt_type, uint32_t sender_timestamp, const char* text) override;
   void onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) override;
   void onQueueSizeChanged(int msgcount) override;
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onControlDataRecv(const mesh::Packet* pkt) override;
-  void onClockAdjusted(int32_t delta_secs) override;
+  void onClockAdjusted(int32_t delta_secs) override;   // FieldMeshUiListener
+  void onACKRecv(uint32_t ack_crc) override;
 
   // FieldMesh message handling (called from the listener methods above)
   void msgRead(int msgcount);
-  void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite = false, const char* channel_name = nullptr);
+  void newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite = false, const char* channel_name = nullptr,
+              const uint8_t* sender_key = nullptr);
 
   // from AbstractUITask
   void notify(UIEventType t = UIEventType::none) override;

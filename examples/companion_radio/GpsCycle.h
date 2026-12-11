@@ -70,7 +70,7 @@
 
 #include <Arduino.h>
 #include <helpers/SensorManager.h>
-#include "NodePrefs.h"
+#include <helpers/CompanionNodePrefs.h>
 #include "GpsPosition.h"   // plausibility check of the position
 
 class GpsCycle {
@@ -103,6 +103,7 @@ public:
   static constexpr uint32_t KEEP_AWAKE_PAGE_MS = 60000;   // GPS/Tracking page: +60 s after leaving
   static constexpr uint32_t KEEP_AWAKE_SOS_MS  = 600000;  // 10 min after sending SOS
   static constexpr uint32_t POLL_MS            = 250;
+  static constexpr uint32_t FIX_STORED_MS      = 2000;   // provider stored the fix at most this long ago
   static constexpr uint8_t  STRONG_SNR_DBHZ    = 25;      // signal good enough to decode data
   static constexpr uint8_t  STRONG_MIN_SATS    = 4;
   static constexpr uint8_t  GOOD_SNR_DBHZ      = 30;      // decodes new ephemeris reliably
@@ -635,18 +636,20 @@ private:
   bool pollFix(LocationProvider* loc, uint32_t now) {
     if (now - _last_poll < POLL_MS) return false;
     _last_poll = now;
-    if (_state == SLEEPING || !loc->isEnabled() || !loc->isValid()) return false;
+    if (_state == SLEEPING || !loc->isActive() || !loc->isValid()) return false;
     uint32_t ts = (uint32_t)loc->getTimestamp();
     if (ts == _last_ts) return false;   // nothing newly parsed since the last accepted fix
     _last_ts = ts;
+    // Since MeshCore v1.19 the provider reports its stored "last fix" and may keep an older 3D fix
+    // while the receiver only has 2D. Only a fix stored just now counts as the own position.
+    LocationProvider::LastFix f = loc->getLastFix();
+    if (!f.valid || (uint32_t)(now - f.acquiredAt) > FIX_STORED_MS) return false;
     // a "fix" from a broken sentence (position outside +-90/+-180 degrees) is no fix
-    long lat = loc->getLatitude();
-    long lon = loc->getLongitude();
-    if (!fmGpsPositionInRange(lat, lon)) return false;
+    if (!fmGpsPositionInRange(f.latitude, f.longitude)) return false;
     _last_fix_ms = now;
-    _lat = lat;
-    _lon = lon;
-    long sats = loc->satellitesCount();
+    _lat = f.latitude;
+    _lon = f.longitude;
+    long sats = f.satellites;
     _sats = (sats < 0) ? 0 : (sats > 255 ? 255 : (uint8_t)sats);
     _have_fix = true;
     return true;

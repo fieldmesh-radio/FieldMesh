@@ -98,6 +98,29 @@ void MyMesh::toggleOffGrid() {
   advert();  // RX restart via normal TX->RX cycle of the wrapper
 }
 
+// Radio settings from the app (CMD_SET_RADIO_PARAMS), called before they are applied.
+// Units as the app sends them: freq in kHz, bw in Hz.
+void MyMesh::fmOnAppRadioParams(uint32_t& freq, uint32_t& bw, uint8_t& sf, uint8_t& cr, bool repeat) {
+  bool active = _prefs.isRepeatEn();
+  if (!active && repeat) {
+    // Off-Grid switched on from the app: keep the values in use now as the normal
+    // parameters, so switching Off-Grid off on the device returns to them
+    _prefs.normal_freq = _prefs.freq;
+    _prefs.normal_bw   = _prefs.bw;
+    _prefs.normal_sf   = _prefs.sf;
+    _prefs.normal_cr   = _prefs.cr;
+    return;   // saved together with the new values
+  }
+  bool same = offGridSameRadio(freq / 1000.0f, bw / 1000.0f, sf, cr,
+                               _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+  if (offGridAppRestoresNormal(active, repeat, same, _prefs.normal_freq)) {
+    freq = (uint32_t)lroundf(_prefs.normal_freq * 1000.0f);
+    bw   = (uint32_t)lroundf(_prefs.normal_bw * 1000.0f);
+    sf   = _prefs.normal_sf;
+    cr   = _prefs.normal_cr;
+  }
+}
+
 // send the SOS message to the SOS channel
 // Searches for a channel named "SOS" and sends "!SOS <pos>" or "!SOS no GPS"
 bool MyMesh::isSosChannel(const char* name) {
@@ -249,6 +272,44 @@ uint32_t MyMesh::fmFloodTimeoutExtra() const {
   return fmFloodTimeoutExtraMs(fmFloodSlotMs(_prefs.sf, _prefs.bw));
 }
 
+// CLI "gps once [-s]" (upstream v1.19): a fix now. On FieldMesh the GPS cycle wakes the GPS for
+// a minute and keeps searching afterwards like after any wake-up, until it has a fresh fix.
+void MyMesh::fmGpsOnce(const char* command, char* reply) {
+  LocationProvider* loc = sensors.getLocationProvider();
+  if (loc == NULL) { strcpy(reply, "Error, gps provider not found"); return; }
+  if (!GpsCycle::hardwareSwitchOn()) { strcpy(reply, "Error, gps hw switch off"); return; }
+  if (!_prefs.gps_enabled) { strcpy(reply, "Error, gps is off (gps on)"); return; }
+  if (strstr(command, " -s") != NULL) loc->syncTime();   // as upstream: also set the clock
+  bool was_fresh = _gps_cycle.hasFreshFix();
+  _gps_cycle.keepAwake(GpsCycle::KEEP_AWAKE_PAGE_MS);
+  strcpy(reply, was_fresh ? "OK - gps already has a fix" : "OK - acquiring");
+}
+
+// own advert: position only with a fresh fix, flood in Off-Grid (upstream removed MyMesh::advert() in v1.19)
+bool MyMesh::advert() {
+  mesh::Packet* pkt = fmCreateSelfAdvert();
+  if (pkt) {
+    fmSendSelfAdvert(pkt);
+    return true;
+  }
+  return false;
+}
+
+static int sort_by_recent(const void *a, const void *b) {
+  return ((AdvertPath *) b)->recv_timestamp - ((AdvertPath *) a)->recv_timestamp;
+}
+
+// advert path table, newest first - used by the Heard page and the online counter
+// (upstream removed MyMesh::getRecentlyHeard() in v1.19; its UI keeps its own list)
+int MyMesh::getRecentlyHeard(AdvertPath dest[], int max_num) {
+  if (max_num > ADVERT_PATH_TABLE_SIZE) max_num = ADVERT_PATH_TABLE_SIZE;
+  qsort(advert_paths, ADVERT_PATH_TABLE_SIZE, sizeof(advert_paths[0]), sort_by_recent);
+  for (int i = 0; i < max_num; i++) {
+    dest[i] = advert_paths[i];
+  }
+  return max_num;
+}
+
 // C: someone else relayed this advert first -> drop our queued relay of it. Only adverts
 // (they come again every few minutes); messages, SOS and ACKs are always relayed.
 // Called from filterRecvFloodPacket(), i.e. before the duplicate check and before the
@@ -359,7 +420,7 @@ void MyMesh::checkClockJump() {
         p->gps_timestamp = (v > 1) ? (uint32_t)v : 1;
       }
     }
-    if (_listener) _listener->onClockAdjusted(d);
+    if (_fm_ui) _fm_ui->onClockAdjusted(d);
     _clk_ref_rtc = now;
     _clk_ref_ms = ms;
   } else if (elapsed_ms >= 60000) {
@@ -502,5 +563,27 @@ bool MyMesh::fmBlockChannelCmd(uint8_t channel_idx, const char* text, int len) {
 
   writeOKFrame();
   onChannelMessageRecv(ch.channel, fmLocalPacket(), getRTCClock()->getCurrentTimeUnique(), reply);
+  return true;
+}
+
+// Direct message from the UI: one attempt (the retries like the app are in DmRetry.h, run by the UI).
+bool MyMesh::sendDirectMessageAttempt(const uint8_t* pub_key, uint32_t timestamp, uint8_t attempt, const char* text,
+                                      bool reset_path, uint32_t& expected_ack, uint32_t& est_timeout, bool& flood) {
+  ContactInfo* recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (recipient == NULL || text == NULL || text[0] == 0) return false;
+  if (reset_path) {
+    resetPathTo(*recipient);
+    dirty_contacts_expiry = futureMillis(5000);   // lazy contacts write, as CMD_RESET_PATH (LAZY_CONTACTS_WRITE_DELAY)
+  }
+  expected_ack = 0;
+  int result = sendMessage(*recipient, timestamp, attempt, text, expected_ack, est_timeout);
+  if (result == MSG_SEND_FAILED) return false;
+  flood = (result == MSG_SEND_SENT_FLOOD);
+  if (expected_ack) {   // same table as messages from the app (ACK handling, no retransmit of our ACK)
+    expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis();
+    expected_ack_table[next_ack_idx].ack = expected_ack;
+    expected_ack_table[next_ack_idx].contact = recipient;
+    next_ack_idx = (next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
+  }
   return true;
 }

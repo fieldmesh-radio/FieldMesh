@@ -18,6 +18,57 @@ In November 2026 all FieldMesh releases were renumbered to semantic versioning (
 
 ---
 
+## [2.4.0] — New Interface & MeshCore v1.19.0
+
+*December 2026*
+
+Based on MeshCore v1.19.0. Installs over 2.3.0 — settings, contacts, channels and identity are kept.
+
+### New Features
+
+- **New interface on the ThinkNode M1, Wio Tracker L1 and T-Echo** — drawn by FieldMesh's own UI kit in panel pixels (the M1 shows a sharp 200×200 picture instead of a scaled 128×128 one): sidebar with icons on the M1, page icons that slide in on the L1, two font sizes, a hint line on every screen that says what the buttons do, an inverted title bar while Off-Grid is on, and a start screen with the FieldMesh logo. One rule for the buttons: M1 press = next, 2× = back, hold = action; L1 OK for harmless actions, hold for anything others notice
+- **Group page** instead of Tracking — all favourites from the contact list, nearest first, with distance, last heard and hops; the menu lists all of them, with a detail page per favourite (distance, last heard, path, position). Before, only favourites among the last four heard nodes with GPS were shown
+- **Direct messages from the device** — write to a favourite from its detail page: with the keyboard on the L1, with six quick replies (English or German) on the M1 and T-Echo. Sent like the app does: four times direct and once as flood, or three floods without a known path; the detail page shows `sending 2/5`, `delivered` or `failed`
+- **Replies** — a message from a favourite can be answered from the message or the pop-up; a channel message is answered in the same channel, a direct message with a direct message
+- **SOS alarm screen** — full screen with the sender's name, the distance (with a fresh fix of your own) or their coordinates, and their battery level
+- **Off-Grid on the Radio page** — hold to switch it; GPS share moved to the Group menu
+- **FieldMesh Repeater menu in the new style** (Station G2, Heltec V4 with OLED) — same pages with switches, double press = previous page, an armed room reset is shown as an inverted warning
+- **Display settings from MeshCore 1.19** — `ui.auto_off_delay`, `ui.auto_off_blank`, `ui.auto_off_keep_msgs`, `ui.backlight_delay`, `ui.backlight_on_keys`, `ui.backlight_on_msgs`, `ui.max_partial` and `ui.nd_name` on the companion command line also work with the FieldMesh interface
+- **Light button on the ThinkNode M1 and T-Echo** as in MeshCore — press = screen and light on, 2× = full E-Ink refresh, 3× = screen off
+- **Key lock on the Wio Tracker L1** — 2× Back locks the joystick (padlock in the status bar), 2× Back and a press unlocks it
+
+### From MeshCore v1.19.0
+
+- Security fixes: replay protection for requests separate from texts, texts must be valid UTF-8, a login from a new identity can no longer push out an admin, buffer overflow fixes in the CLI and the GPS (NMEA) parser, packets without CRC are dropped. The FieldMesh room server on the repeater got the same fixes by hand
+- Read-only password for repeaters (`set ro.password`)
+- BLE name of your own, time zones with half and quarter hours, `get/set loc` on the repeater, RadioLib 7.8.1, new GPS drivers
+- New E-Ink driver for the ThinkNode M1 and T-Echo; radio and Bluetooth keep running while the E-Ink refreshes
+- When a delivery confirmation arrives by flood, the return path is sent to the other node again, so it stops flooding its messages to you
+
+### Bug Fixes
+
+- **Off-Grid and the app's radio settings** — switching *Repeat* off in the app brings the normal radio settings back, like the Off-Grid switch on the device; switching it on keeps the current values as the normal ones
+
+### Changes
+
+- **The GPS stays with the FieldMesh GPS cycle** — of the new GPS commands on the companion command line, `gps once` wakes the GPS through the cycle and `gps sync` works as in MeshCore; `gps period` and `gps firstfix` only show their values, setting them is refused
+- `set buzzer` takes effect without a reboot
+- Devices that only build from source (Heltec T1, RAK4631, T114, WisMesh Tag, ThinkNode M3, Wio Tracker L1 E-Ink and 1W) run the MeshCore interface with the FieldMesh core until the FieldMesh interface is tested on them
+- README rewritten for the new interface; screenshots of every screen in [docs/FieldMesh/screens](docs/FieldMesh/screens/)
+
+### Under the hood
+
+- New UI building kit in `src/helpers/ui/fieldmesh`: frame buffer, bitmap fonts and symbols generated from u8g2 (Helvetica, Open Iconic), pages shared by companion and repeater, every text marked for a later translation
+- The FieldMesh interfaces stay in `examples/` while MeshCore moved its own to `src/helpers/ui/`; the repeater interface is in `examples/simple_repeater/fieldmesh-ui`
+- Unit tests for the text helpers, the SOS text parser, direct message retries and the GPS commands
+
+### Updating from 2.3.0
+
+- Settings, contacts, channels, the identity and the block list are kept
+- Station G2: update from the dashboard (*Setup → Firmware update*, `_update.bin`) or over USB (`_full.bin` at 0x0)
+
+---
+
 ## [2.3.0] — Sun Times on the Repeater & Block List
 
 *November 2026*

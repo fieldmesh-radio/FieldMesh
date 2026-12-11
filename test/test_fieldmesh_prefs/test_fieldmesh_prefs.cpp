@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 
-#include "../../examples/companion_radio/NodePrefs.h"
+#include "../../src/helpers/CompanionNodePrefs.h"
 
 // CommonRadioPrefs.cpp needs the board's target.h and is not part of the native build.
 // Its key/value access (FEM gains) is not under test here - stubs provide the vtable.
@@ -205,6 +205,20 @@ TEST(FieldMeshPrefs, RepeatFlagRoundTrips) {
     ASSERT_TRUE(loaded.loadSerial(in));
     EXPECT_EQ(en, loaded.isRepeatEn());
   }
+}
+
+TEST(FieldMeshPrefs, QuickReplyLanguageRoundTripsInFm) {
+  NodePrefs saved;
+  EXPECT_EQ(0, saved.quick_reply_lang);   // English by default
+  saved.quick_reply_lang = 1;
+  std::string json = save(saved);
+  size_t fm = json.find("fm:{"), key = json.find("qr_lang:");
+  ASSERT_NE(std::string::npos, key) << json;
+  EXPECT_GT(key, fm) << json;
+  NodePrefs loaded;
+  ReplayStream in(json);
+  ASSERT_TRUE(loaded.loadSerial(in));
+  EXPECT_EQ(1, loaded.quick_reply_lang);
 }
 
 TEST(FieldMeshPrefs, RepeatIsOffByDefault) {

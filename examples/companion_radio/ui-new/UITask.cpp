@@ -4,6 +4,12 @@
 #include "../OffGrid.h"   // FieldMesh: Off-Grid region label
 #include "../FieldMeshVersion.h"   // FieldMesh: version on the splash screen
 #include "target.h"
+
+// Copied from simple_repeater (upstream moved these out of MyMesh.h in v1.19)
+#ifndef CTL_TYPE_NODE_DISCOVER_REQ
+  #define CTL_TYPE_NODE_DISCOVER_REQ      0x80
+  #define CTL_TYPE_NODE_DISCOVER_RESP     0x90
+#endif
 #include <time.h>
 #ifdef ENABLE_WIFI_INTERFACE
   #include <WiFi.h>
@@ -41,6 +47,37 @@
 #endif
 
 #include "icons.h"
+#include <helpers/ui/fieldmesh/FmPages.h>   // FieldMesh 2.4 UI building kit
+#include "../ChannelText.h"
+#include "../QuickReplies.h"   // FieldMesh 2.4: quick replies (one-button boards)
+
+#if FM_UI_TESTPATTERN
+// FieldMesh 2.4: hardware check of the new UI frame buffer (bit order, offsets, fonts).
+// Build flag -D FM_UI_TESTPATTERN=1 shows the test pattern instead of the boot screen;
+// any key continues to the normal UI. Pattern and expected image: src/helpers/ui/fieldmesh/FmTestPattern.h
+#include <helpers/ui/fieldmesh/FmTestPattern.h>
+
+class FmTestPatternScreen : public UIScreen {
+  UITask* _task;
+  uint8_t _buf[(200 / 8) * 200];   // largest ui-new display (M1 200x200)
+
+public:
+  FmTestPatternScreen(UITask* task) : _task(task) {}
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c(_buf, display.width(), display.height());
+    fmDrawTestPattern(c);
+    display.setColor(UIColor::primary_txt);
+    display.drawXbm(0, 0, c.data(), c.width(), c.height());   // whole frame in one call (MSB-first rows)
+    return 60000;
+  }
+
+  bool handleInput(char c) override {
+    _task->gotoHomeScreen();
+    return true;
+  }
+};
+#endif
 
 // Formats elapsed time as a relative string: "5s", "3m", "2h"
 // Same format on all screens (message history, RECENT, TRACKING).
@@ -70,6 +107,201 @@ static float calcDistance(double lat1, double lon1, double lat2, double lon2) {
   return R * c;
 }
 
+// ── FieldMesh 2.4 UI ───────────────────────────────────────────────────────
+// All screens draw into one 1-bit frame (FmCanvas) with the building kit in
+// src/helpers/ui/fieldmesh (layouts from the prototype, PLAN_v2.4.md). loop() adds the toast
+// and hands the frame to the driver in one call (DisplayDriver::fmBlit, panel pixels).
+
+#if UI_HAS_JOYSTICK
+  #define FM_IN FM_INPUT_JOYSTICK
+#else
+  #define FM_IN FM_INPUT_ONE_BUTTON
+#endif
+
+#ifndef BATT_MIN_MILLIVOLTS
+  #define BATT_MIN_MILLIVOLTS 3000
+#endif
+#ifndef BATT_MAX_MILLIVOLTS
+  #define BATT_MAX_MILLIVOLTS 4200
+#endif
+
+static uint8_t fm_buf[(200 / 8) * 200];   // one frame of the largest ui-new display (M1 200x200)
+static int fm_w = 0, fm_h = 0;
+static bool fm_drawn = false;            // a screen drew into fm_buf during this render
+
+// Starts a new frame in panel pixels (falls back to the logical size if the panel is too big)
+static FmCanvas fmBegin(DisplayDriver& d) {
+  int w = d.fmNativeWidth(), h = d.fmNativeHeight();
+  if (FmCanvas::bufferSize(w, h) > (int)sizeof(fm_buf)) { w = d.width(); h = d.height(); }
+  if (FmCanvas::bufferSize(w, h) > (int)sizeof(fm_buf)) h = (int)sizeof(fm_buf) / ((w + 7) / 8);
+  fm_w = w; fm_h = h; fm_drawn = true;
+  FmCanvas c(fm_buf, w, h);
+  c.clear();
+  return c;
+}
+static inline FmFonts fmFontsFor(const FmCanvas& c) { return fmFonts(c.height() >= 128); }
+
+static int fmBatteryPercent(uint16_t mv) {
+  int pct = ((int)mv - BATT_MIN_MILLIVOLTS) * 100 / (BATT_MAX_MILLIVOLTS - BATT_MIN_MILLIVOLTS);
+  return pct < 0 ? 0 : pct > 100 ? 100 : pct;
+}
+
+static FmStatus fmStatusOf(UITask* task) {
+  FmStatus st;
+  memset(&st, 0, sizeof(st));
+  st.battPct = fmBatteryPercent(task->getBattMilliVolts());
+  st.charging = board.isExternalPowered();
+#ifdef PIN_BUZZER
+  st.muted = task->isBuzzerQuiet();
+#endif
+#if ENV_INCLUDE_GPS == 1
+  st.gpsOn = the_mesh.getNodePrefs()->gps_enabled;
+  st.gpsFix = the_mesh.gpsCycle().hasFreshFix();
+#endif
+  st.offgrid = the_mesh.isOffGridActive();
+  st.locked = task->areButtonsLocked();
+  st.blinkOn = (millis() / 500) % 2 == 0;
+  return st;
+}
+
+static FmArea fmFrame(FmCanvas& c, const FmFonts& f, UITask* task, const char* title, bool sub,
+                      const FmPageTab* pages, int nPages, int page, const FmHint* h, int nh) {
+  FmFrameSpec s = { title, sub, pages, nPages, page, h, nh, fmStatusOf(task) };
+  return fmDrawFrame(c, f, s);
+}
+static FmArea fmSubFrame(FmCanvas& c, const FmFonts& f, UITask* task, const char* title, const FmHint* h, int nh) {
+  return fmFrame(c, f, task, title, true, nullptr, 0, 0, h, nh);
+}
+#define FM_N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+// key hints of the sub screens (by meaning, FmInput.h)
+#if UI_HAS_JOYSTICK
+static const FmHint FM_H_MENU[]    = { { FM_KEY_OK, "select" } };
+static const FmHint FM_H_VIEW[]    = { { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_FAVLIST[] = { { FM_KEY_OK, "details" } };
+static const FmHint FM_H_FAVINFO[] = { { FM_KEY_OK, "write" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_POPUP[]   = { { FM_KEY_OK, "close" } };
+static const FmHint FM_H_VIEW_REPLY[]  = { { FM_KEY_OK, "reply" }, { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_POPUP_REPLY[] = { { FM_KEY_OK, "reply" }, { FM_KEY_BACK, "close" } };
+static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_BACK, "cancel" } };
+static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_OK, "cancel" } };
+static const FmHint FM_H_CHANSEL[] = { { FM_KEY_OK, "write" }, { FM_KEY_BACK, "back" } };
+#else
+static const FmHint FM_H_MENU[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "ok" } };
+static const FmHint FM_H_VIEW[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_2X, "back" } };
+static const FmHint FM_H_FAVLIST[] = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "details" } };
+static const FmHint FM_H_FAVINFO[] = { { FM_KEY_HOLD, "reply" }, { FM_KEY_2X, "back" } };
+static const FmHint FM_H_REPLY[]   = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "send" } };
+static const FmHint FM_H_POPUP[]   = { { FM_KEY_PRESS, "close" } };
+static const FmHint FM_H_VIEW_REPLY[]  = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "reply" }, { FM_KEY_2X, "back" } };
+static const FmHint FM_H_POPUP_REPLY[] = { { FM_KEY_PRESS, "close" }, { FM_KEY_HOLD, "reply" } };
+static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_PRESS, "cancel" } };
+static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_PRESS, "cancel" } };
+#endif
+
+static inline uint32_t fmAge(uint32_t now, uint32_t then) { return now >= then ? now - then : 0; }
+
+// "62.5", "125", "31.25" (no trailing zeros)
+static void fmFormatBw(char* out, size_t sz, float bw) {
+  snprintf(out, sz, "%.2f", bw);
+  char* dot = strchr(out, '.');
+  if (dot) {
+    char* e = out + strlen(out) - 1;
+    while (e > dot && *e == '0') *e-- = 0;
+    if (e == dot) *e = 0;
+  }
+}
+
+// message title: "Direct" for DMs, otherwise the channel name
+static void fmChannelTitle(char* out, size_t sz, const char* tag) {
+  if (strcmp(tag, "[DM]") == 0) snprintf(out, sz, "%s", FM_T("Direct"));
+  else if (strcmp(tag, "[CH]") == 0) snprintf(out, sz, "%s", FM_T("Channel"));
+  else fmDisplayName(out, sz, tag);
+}
+
+// message body without the "<sender>: " prefix of channel messages
+static const char* fmMessageBody(const char* msg, const char* from) {
+  size_t n = strlen(from);
+  if (n > 0 && strncmp(msg, from, n) == 0 && msg[n] == ':' && msg[n + 1] == ' ') return msg + n + 2;
+  return msg;
+}
+
+#define FM_KEY_PREFIX 6
+
+// index of the channel with this name, -1 if none (replies to a channel message go to that channel)
+static int fmChannelIndexByName(const char* name) {
+  if (name == NULL || name[0] == 0 || name[0] == '[') return -1;   // "[DM]" / "[CH]"
+  ChannelDetails ch;
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    if (the_mesh.getChannel(i, ch) && ch.name[0] != 0 && strcmp(ch.name, name) == 0) return i;
+  }
+  return -1;
+}
+
+// ── Favourites (Group page, favourites list) ──────────────────────────────
+// Read from the contact list on every render: name, last heard (lastmod), position, path.
+// Order: with position by distance (needs an own fix), then the rest by last heard.
+#define FM_MAX_FAVS 24
+struct FmFavStore { char name[33]; char pos[24]; char dm[24]; uint8_t key[PUB_KEY_SIZE]; };
+static FmFavStore fm_fav_store[FM_MAX_FAVS];
+static FmFavRow fm_favs[FM_MAX_FAVS];
+static int fm_num_favs = 0;
+static bool fm_favs_fix = false;
+
+static int fmLoadFavs(uint32_t now, const UITask* task = nullptr) {
+  GpsCycle& gps = the_mesh.gpsCycle();
+  fm_favs_fix = gps.hasFreshFix();
+  double own_lat = gps.latitude() / 1000000.0, own_lon = gps.longitude() / 1000000.0;
+  static ContactInfo ci;   // static: large struct, keep it off the stack
+  static FmFavRow rows[FM_MAX_FAVS];
+  static FmFavStore store[FM_MAX_FAVS];
+  int n = 0;
+  for (uint32_t i = 0; i < MAX_CONTACTS + MAX_ANON_CONTACTS && n < FM_MAX_FAVS; i++) {
+    if (!the_mesh.getContactByIdx(i, ci)) break;
+    if (ci.name[0] == 0 || !ci.isFav()) continue;
+    FmFavStore& s = store[n];
+    FmFavRow& r = rows[n];
+    fmDisplayName(s.name, sizeof(s.name), ci.name, ci.id.pub_key);
+    memcpy(s.key, ci.id.pub_key, PUB_KEY_SIZE);
+    r.name = s.name;
+    r.age = fmAge(now, ci.lastmod);
+    r.hops = ci.out_path_len == OUT_PATH_UNKNOWN ? -1 : (ci.out_path_len & 63);
+    r.hasPos = !(ci.gps_lat == 0 && ci.gps_lon == 0);
+    r.metres = 0;
+    r.pos = nullptr;
+    r.dm = task ? task->directMessageState(ci.id.pub_key, s.dm, sizeof(s.dm)) : nullptr;
+    if (r.hasPos) {
+      snprintf(s.pos, sizeof(s.pos), "%.5f, %.5f", ci.gps_lat / 1000000.0, ci.gps_lon / 1000000.0);
+      r.pos = s.pos;
+      if (fm_favs_fix) {
+        float d = calcDistance(own_lat, own_lon, ci.gps_lat / 1000000.0, ci.gps_lon / 1000000.0);
+        r.metres = d < 0 ? 0 : (uint32_t)d;
+      }
+    }
+    n++;
+  }
+  // sort (insertion, n is small) into fm_favs / fm_fav_store
+  int order[FM_MAX_FAVS];
+  for (int i = 0; i < n; i++) order[i] = i;
+  auto before = [&](int a, int b) {
+    bool da = rows[a].hasPos && fm_favs_fix, db = rows[b].hasPos && fm_favs_fix;
+    if (da != db) return da;
+    if (da) return rows[a].metres < rows[b].metres;
+    return rows[a].age < rows[b].age;
+  };
+  for (int i = 1; i < n; i++)
+    for (int j = i; j > 0 && before(order[j], order[j - 1]); j--) { int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t; }
+  for (int i = 0; i < n; i++) {
+    fm_fav_store[i] = store[order[i]];
+    fm_favs[i] = rows[order[i]];
+    fm_favs[i].name = fm_fav_store[i].name;
+    if (fm_favs[i].pos) fm_favs[i].pos = fm_fav_store[i].pos;
+    if (fm_favs[i].dm) fm_favs[i].dm = fm_fav_store[i].dm;
+  }
+  fm_num_favs = n;
+  return n;
+}
+
 class SplashScreen : public UIScreen {
   UITask* _task;
   unsigned long dismiss_after;
@@ -91,58 +323,9 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    if (display.height() >= 128) {
-      // ── Large display (M1/M5, 200px) — two-group layout ─────────────
-      // upper group: logo + version + date
-      int logoWidth = 128;
-      display.setColor(UIColor::primary_txt);
-      display.drawXbm((display.width() - logoWidth) / 2, 4, meshcore_logo, logoWidth, 13);
-
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(2);
-      display.drawTextCentered(display.width() / 2, 22, _version_info);
-
-      display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, 42, FIRMWARE_BUILD_DATE);
-
-      // Intentional gap in the middle (42..110)
-
-      // lower group: "FieldMesh" large, the version right below
-      display.setTextSize(3);
-      display.setColor(UIColor::primary_txt);
-      display.drawTextCentered(display.width() / 2, display.height() - 42, "FieldMesh");
-
-      // FieldMesh version, set by the release workflow; long test/dev names in small text
-      display.setTextSize(2);
-      display.setColor(UIColor::primary_txt);
-      if (display.getTextWidth(FIELDMESH_VERSION) > display.width()) display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, display.height() - 20, FIELDMESH_VERSION);
-    } else {
-      // ── Small display (L1/Heltec V3/T-Echo, 64/80px) — upstream layout ───────
-      int logoWidth = 128;
-      display.setColor(UIColor::corp_blue);
-      display.drawXbm((display.width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
-
-      // FieldMesh version instead of the meshcore website; only the version if too wide
-      char fm_line[40];
-      snprintf(fm_line, sizeof(fm_line), "FieldMesh %s", FIELDMESH_VERSION);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 22,
-          display.getTextWidth(fm_line) <= display.width() ? fm_line : FIELDMESH_VERSION);
-
-      // MeshCore version the build is based on
-      char mc_line[32];
-      snprintf(mc_line, sizeof(mc_line), "MeshCore %s", _version_info);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 35, mc_line);
-
-      display.setColor(UIColor::secondary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width()/2, 48, FIRMWARE_BUILD_DATE);
-    }
-
+    // 2.4: logo, FieldMesh version (set by the release workflow), MeshCore version, build date
+    FmCanvas c = fmBegin(display);
+    fmDrawSplash(c, fmFontsFor(c), FIELDMESH_VERSION, _version_info, FIRMWARE_BUILD_DATE);
     return 1000;
   }
 
@@ -157,7 +340,7 @@ class HomeScreen : public UIScreen {
   enum HomePage {
     FIRST,
     RECENT,
-    TRACKING,
+    TRACKING,   // "Group": all favourites (2.4)
     RADIO,
 #if ENV_INCLUDE_GPS == 1
     GPS,
@@ -179,73 +362,23 @@ class HomeScreen : public UIScreen {
   uint8_t _page;
   bool _shutdown_init;
   AdvertPath recent[UI_RECENT_LIST_SIZE];
+  FmPageTab _tabs[HomePage::Count];
+  // OLED: page symbols are shown for a moment after a page change (carousel, animated)
+  unsigned long _nav_until = 0, _anim_t0 = 0;
+  int8_t _anim_dir = 0;
 #if UI_DISCOVER_SCREEN
   DiscoveredNode discovered[DISCOVERED_NODES_TABLE_SIZE]; // not circular, latest discovered nodes are not kept
   uint32_t disc_node_req_tag = 0;
   uint32_t disc_nodes_count = 0;
   uint32_t discovery_req_time = 0;
-  bool discovery_disp_names = true; // by default desplay names if available (removes SNR_O)
 #endif
-
-  void renderBatteryIndicator(DisplayDriver& display, uint16_t batteryMilliVolts) {
-    // Convert millivolts to percentage
-#ifndef BATT_MIN_MILLIVOLTS
-  #define BATT_MIN_MILLIVOLTS 3000
-#endif
-#ifndef BATT_MAX_MILLIVOLTS
-  #define BATT_MAX_MILLIVOLTS 4200
-#endif
-    const int minMilliVolts = BATT_MIN_MILLIVOLTS;
-    const int maxMilliVolts = BATT_MAX_MILLIVOLTS;
-    int batteryPercentage = ((batteryMilliVolts - minMilliVolts) * 100) / (maxMilliVolts - minMilliVolts);
-    if (batteryPercentage < 0) batteryPercentage = 0; // Clamp to 0%
-    if (batteryPercentage > 100) batteryPercentage = 100; // Clamp to 100%
-
-    // battery icon
-    int iconWidth = 24;
-    int iconHeight = 10;
-    int iconX = display.width() - iconWidth - 5; // Position the icon near the top-right corner
-    int iconY = 0;
-    display.setColor(UIColor::primary_txt);
-
-    // battery outline
-    display.drawRect(iconX, iconY, iconWidth, iconHeight);
-
-    // battery "cap"
-    display.fillRect(iconX + iconWidth, iconY + (iconHeight / 4), 3, iconHeight / 2);
-
-    // fill the battery based on the percentage
-    int fillWidth = (batteryPercentage * (iconWidth - 4)) / 100;
-    display.fillRect(iconX + 2, iconY + 2, fillWidth, iconHeight - 4);
-
-    // while charging, show a bolt (or a plug once full) just left of the battery,
-    // keeping the fill bar itself clean and uninterrupted
-    bool charging = board.isExternalPowered();
-    if (charging) {
-      // There's no charge-complete signal on most boards, so "full" is a high
-      // voltage band rather than an exact 100% (a real pack rarely reads 4.2V).
-      const int BATT_FULL_PCT = 95;
-      const uint8_t* symbol = (batteryPercentage >= BATT_FULL_PCT) ? plug_icon : charging_icon;
-      display.setColor(UIColor::title_txt);
-      display.drawXbm(iconX - 9, iconY + 1, symbol, 8, 8);
-    }
-
-    // show muted icon if buzzer is muted (shifted further left when the charging
-    // icon already occupies the slot immediately left of the battery)
-#ifdef PIN_BUZZER
-    if (_task->isBuzzerQuiet()) {
-      display.setColor(UIColor::warning_txt);
-      display.drawXbm(iconX - (charging ? 18 : 9), iconY + 1, muted_icon, 8, 8);
-    }
-#endif
-  }
 
   CayenneLPP sensors_lpp;
   int sensors_nb = 0;
   bool sensors_scroll = false;
   int sensors_scroll_offset = 0;
   int next_sensors_refresh = 0;
-  
+
   void refresh_sensors() {
     if (millis() > next_sensors_refresh) {
       sensors_lpp.reset();
@@ -259,18 +392,70 @@ class HomeScreen : public UIScreen {
         sensors_nb ++;
       }
       sensors_scroll = sensors_nb > UI_RECENT_LIST_SIZE;
-#if AUTO_OFF_MILLIS > 0
-      next_sensors_refresh = millis() + 5000; // refresh sensor values every 5 sec
-#else
-      next_sensors_refresh = millis() + 60000; // refresh sensor values every 1 min
-#endif
+      // refresh sensor values every 5 sec, every minute if the display never turns off
+      next_sensors_refresh = millis() + (_task->autoOffMs() > 0 ? 5000 : 60000);
     }
+  }
+
+  const char* pageTitle(uint8_t p, char* buf, size_t sz) const {
+    switch (p) {
+      case HomePage::FIRST:    fmDisplayName(buf, sz, _node_prefs->node_name); return buf;
+      case HomePage::RECENT:   return "Heard";
+      case HomePage::TRACKING: return "Group";
+      case HomePage::RADIO:    return "Radio";
+#if ENV_INCLUDE_GPS == 1
+      case HomePage::GPS:      return "GPS";
+#endif
+#if UI_SENSORS_PAGE == 1
+      case HomePage::SENSORS:  return "Sensors";
+#endif
+#if UI_DISCOVER_SCREEN
+      case HomePage::DISCOVERY: return "Repeaters";
+#endif
+      case HomePage::SOS:      return "SOS";
+      default:                 return "";
+    }
+  }
+
+  void changePage(int dir) {
+    _page = (_page + HomePage::Count + dir) % HomePage::Count;
+    _nav_until = millis() + 1000;
+    _anim_t0 = millis();
+    _anim_dir = (int8_t)dir;
+  }
+
+  int onlineTotal(uint32_t now_ts) {
+    // Online counter: advert senders + message-only senders (no double-counting), 30 min window.
+    // Full advert_paths[] ring buffer, so the counter is not capped at UI_RECENT_LIST_SIZE.
+    static AdvertPath adv_buf[ADVERT_PATH_TABLE_SIZE];   // static: large, keep it off the stack
+    int adv_count = the_mesh.getRecentlyHeard(adv_buf, ADVERT_PATH_TABLE_SIZE);
+    int adv_fresh = 0;
+    for (int i = 0; i < adv_count; i++) {
+      if (adv_buf[i].name[0] == 0) continue;
+      if (fmAge(now_ts, adv_buf[i].recv_timestamp) <= FM_ONLINE_SECS) adv_fresh++;
+    }
+    return _task->countOnlineNodesExcluding(now_ts, FM_ONLINE_SECS, adv_buf, adv_count) + adv_fresh;
   }
 
 public:
   HomeScreen(UITask* task, mesh::RTCClock* rtc, SensorManager* sensors, NodePrefs* node_prefs)
-     : _task(task), _rtc(rtc), _sensors(sensors), _node_prefs(node_prefs), _page(0), 
-       _shutdown_init(false), sensors_lpp(200) {  }
+     : _task(task), _rtc(rtc), _sensors(sensors), _node_prefs(node_prefs), _page(0),
+       _shutdown_init(false), sensors_lpp(200) {
+    _tabs[HomePage::FIRST]    = { &fmIcon16_home };
+    _tabs[HomePage::RECENT]   = { &fmIcon16_people };
+    _tabs[HomePage::TRACKING] = { &fmIcon16_fm_marker };
+    _tabs[HomePage::RADIO]    = { &fmIcon16_signal };
+#if ENV_INCLUDE_GPS == 1
+    _tabs[HomePage::GPS]      = { &fmIcon16_target };
+#endif
+#if UI_SENSORS_PAGE == 1
+    _tabs[HomePage::SENSORS]  = { &fmIcon16_magnifying_glass };
+#endif
+#if UI_DISCOVER_SCREEN
+    _tabs[HomePage::DISCOVERY] = { &fmIcon16_rss };
+#endif
+    _tabs[HomePage::SOS]      = { nullptr };   // warning triangle
+  }
 
 #if UI_DISCOVER_SCREEN
   bool sendDiscoverRequest() {
@@ -313,505 +498,183 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    char tmp[80];
-    // node name
-    display.setTextSize(1);
-    display.setColor(UIColor::primary_txt);
-    char filtered_name[sizeof(_node_prefs->node_name)];
-    display.translateUTF8ToBlocks(filtered_name, _node_prefs->node_name, sizeof(filtered_name));
-    display.setCursor(0, 0);
-    display.print(filtered_name);
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    uint32_t now_ts = _rtc->getCurrentTime();
+    char title[33];
+    int delay_ms = 5000;
 
-    // battery voltage
-    renderBatteryIndicator(display, _task->getBattMilliVolts());
-
-    // curr page indicator
-    int y = 14;
-    int x = display.width() / 2 - 5 * (HomePage::Count-1);
-    for (uint8_t i = 0; i < HomePage::Count; i++, x += 10) {
-      if (i == _page) {
-        display.fillRect(x-1, y-1, 3, 3);
-      } else {
-        display.fillRect(x, y, 1, 1);
-      }
+    // key hint of the page: OK = harmless action, HOLD = action with an effect on others
+    FmHint h[1];
+    int nh = 0;
+    auto act = [&](const char* t, bool safe) { h[0].key = fmActionKey(FM_IN, safe); h[0].text = t; nh = 1; };
+    switch (_page) {
+      case HomePage::FIRST:    act("messages", true); break;
+      case HomePage::RECENT:   act("send advert", false); break;
+      case HomePage::TRACKING: act("menu", false); break;
+      case HomePage::RADIO:    act(the_mesh.isOffGridActive() ? "Off-Grid off" : "Off-Grid on", false); break;
+#if ENV_INCLUDE_GPS == 1
+      case HomePage::GPS:      act(_node_prefs->gps_enabled ? "GPS off" : "GPS on", true); break;
+#endif
+#if UI_DISCOVER_SCREEN
+      case HomePage::DISCOVERY: act("search", true); break;
+#endif
+      case HomePage::SOS:      act("SOS", false); break;
+      default: break;
     }
+    FmArea a = fmFrame(c, f, _task, pageTitle(_page, title, sizeof(title)), false, _tabs, HomePage::Count, _page, h, nh);
 
     if (_page == HomePage::FIRST) {
-      display.setTextSize(1);
-      display.setColor(UIColor::primary_txt);
-
-      // -- Online counter: combine advert senders + message-only senders (no double-counting)
-      // Time window: 30 minutes = 1800 seconds
-      uint32_t now_ts = _rtc->getCurrentTime();
-      const uint32_t ONLINE_WINDOW_SECS = 1800;
-
-      // Use full advert_paths[] ring buffer (ADVERT_PATH_TABLE_SIZE slots), not the
-      // 4-entry RECENT display list, so the counter is not capped at UI_RECENT_LIST_SIZE.
-      AdvertPath adv_buf[ADVERT_PATH_TABLE_SIZE];
-      int adv_count = the_mesh.getRecentlyHeard(adv_buf, ADVERT_PATH_TABLE_SIZE);
-      int adv_fresh = 0;
-      for (int i = 0; i < adv_count; i++) {
-        if (adv_buf[i].name[0] == 0) continue;
-        uint32_t age = (now_ts >= adv_buf[i].recv_timestamp)
-                       ? (now_ts - adv_buf[i].recv_timestamp) : 0;
-        if (age <= ONLINE_WINDOW_SECS) adv_fresh++;
-      }
-      // Only add message-cache entries whose name does NOT already appear in the
-      // fresh advert list — prevents double-counting nodes that both advertised
-      // and sent a direct/group message within the window.
-      int online_total = _task->countOnlineNodesExcluding(now_ts, ONLINE_WINDOW_SECS,
-                                                           adv_buf, adv_count) + adv_fresh;
-
-      // -- Mode flags
-      bool gps_share_on = the_mesh.isAutoAdvertEnabled();
-      bool off_grid_on  = the_mesh.isOffGridActive();
-      bool connected    = _task->hasConnection();
-
-      // -- Favourite info
+      FmStartView v;
+      v.appConn = _task->hasConnection();
+      v.unread = _task->getNumUnread();
+      v.online = onlineTotal(now_ts);
+      static char fav[33];
       const char* fav_name = _task->getLatestFavoriteName();
-      bool has_fav = (fav_name != nullptr && fav_name[0] != 0);
-      char fav_line[48] = "";
-      if (has_fav) {
-        uint32_t fav_time = _task->getLatestFavoriteTime();
-        char rel_time[8];
-        formatRelTime(rel_time, sizeof(rel_time), now_ts, fav_time);
-        char filtered_fav[33];
-        display.translateUTF8ToBlocks(filtered_fav, fav_name, sizeof(filtered_fav));
-        snprintf(fav_line, sizeof(fav_line), "* %s  %s", filtered_fav, rel_time);
+      v.favName = nullptr;
+      if (fav_name != nullptr && fav_name[0] != 0) {
+        fmDisplayName(fav, sizeof(fav), fav_name);
+        v.favName = fav;
       }
-
-      if (display.height() >= 128) {
-        // == LARGE DISPLAY (M1, 200px) =========================================
-
-        // Line 1 (y=22): "< Connected >" (size 1) when connected, MSG:X (size 2) when disconnected
-        if (connected) {
-          display.drawTextCentered(display.width() / 2, 22, "< Connected >");
-        } else {
-          display.setTextSize(2);
-          sprintf(tmp, "MSG: %d", _task->getNumUnread());
-          display.drawTextCentered(display.width() / 2, 22, tmp);
-          display.setTextSize(1);
-        }
-
-        // Line 2 (y=33): online counter — always in the same position
-        int y = 33;
-        char online_str[16];
-        snprintf(online_str, sizeof(online_str), " %d nodes", online_total);
-        display.drawXbm(0, y + 3, nodes_icon, 8, 8);   // +3px: center icon with GFX proportional font text
-        display.setCursor(10, y);
-        display.print(online_str);
-        y += 11;
-
-        // Mode status line — both modes on one line, only shown when at least one is active
-        if (gps_share_on || off_grid_on) {
-          char mode_str[32] = "";
-          if (gps_share_on) strncat(mode_str, "[GPS-SHARE] ", sizeof(mode_str) - strlen(mode_str) - 1);
-          if (off_grid_on)  strncat(mode_str, "[OFF-GRID]",  sizeof(mode_str) - strlen(mode_str) - 1);
-          display.setCursor(0, y);
-          display.print(mode_str);
-          y += 11;
-        }
-
-        // Favourite line (disconnected only)
-        if (!connected && has_fav) {
-          display.setCursor(0, y);
-          display.print(fav_line);
-        }
-
-      } else {
-        // == SMALL DISPLAY (L1, 64px) ==========================================
-
-        // Line 1 (y=22): MSG:X left + [X] right — both TextSize 1
-        if (!connected) {
-          sprintf(tmp, "MSG: %d", _task->getNumUnread());
-          display.setCursor(0, 22);
-          display.print(tmp);
-        }
-
-        // online node count: filled circle icon + number, right-aligned
-        char online_str[8];
-        snprintf(online_str, sizeof(online_str), " %d", online_total);
-        int online_w = display.getTextWidth(online_str) + 8 + 2; // icon(8) + gap(2) + text
-        int icon_x = display.width() - online_w - 1;
-        display.drawXbm(icon_x, 22, nodes_icon, 8, 8);
-        display.setCursor(icon_x + 8 + 2, 22);
-        display.print(online_str);
-
-        // Line 2 (y=33): priority order: connected > favourite > mode > empty
-        if (connected) {
-          display.drawTextCentered(display.width() / 2, 33, "< Connected >");
-        } else if (has_fav) {
-          display.drawTextEllipsized(0, 33, display.width(), fav_line);
-        } else if (gps_share_on && off_grid_on) {
-          display.setCursor(0, 33);
-          display.print("[GPS-SHARE][OG]");
-        } else if (gps_share_on) {
-          display.setCursor(0, 33);
-          display.print("[GPS-SHARE]");
-        } else if (off_grid_on) {
-          display.setCursor(0, 33);
-          display.print("[OFF-GRID]");
-        }
-        // else: line 2 stays empty
-      }
-
-      #ifdef UI_SHOW_CLOCK
-      // upstream clock (build flag, off by default on M1/L1) — large displays only
-      if (display.height() >= 128) {
-        display.setTextSize(3);
-        uint32_t now = _rtc->getCurrentTime();
-        now += (int32_t)_node_prefs->tz_offset * 3600;
-        DateTime dt (now);
-        sprintf(tmp, "%02d:%02d", dt.hour(), dt.minute());
-        display.drawTextCentered(display.width() / 2, 90, tmp);
-        display.setTextSize(1);
-        sprintf(tmp, "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
-        display.drawTextCentered(display.width() / 2, 115, tmp);
-      }
-      #endif
-
-      #ifdef ENABLE_WIFI_INTERFACE
-        IPAddress ip = WiFi.localIP();
-        snprintf(tmp, sizeof(tmp), "IP: %d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
-        display.setTextSize(1);
-        display.drawTextCentered(display.width() / 2, 54, tmp);
-      #endif
-
-      // Footer hint line
-      display.setCursor(0, display.height() - 13);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-#if UI_HAS_JOYSTICK
-      display.print("Messages: press Enter");
-#else
-      display.print("Messages: longpress");
-#endif
+      v.favAge = fmAge(now_ts, _task->getLatestFavoriteTime());
+      v.gpsShare = the_mesh.isAutoAdvertEnabled();
+      v.offgrid = the_mesh.isOffGridActive();
+      fmDrawStart(c, f, a, v);
     } else if (_page == HomePage::RECENT) {
       the_mesh.getRecentlyHeard(recent, UI_RECENT_LIST_SIZE);
-      display.setColor(UIColor::primary_txt);
-      int y = 20;
-      int max_y = (display.height() >= 128) ? 53 : 42;
-      for (int i = 0; i < UI_RECENT_LIST_SIZE && y <= max_y; i++, y += 11) {
-        auto a = &recent[i];
-        if (a->name[0] == 0) continue;  // empty slot
-        int secs = _rtc->getCurrentTime() - a->recv_timestamp;
-        if (secs < 60) {
-          sprintf(tmp, "%ds", secs);
-        } else if (secs < 60*60) {
-          sprintf(tmp, "%dm", secs / 60);
-        } else {
-          sprintf(tmp, "%dh", secs / (60*60));
-        }
-        
-        int timestamp_width = display.getTextWidth(tmp);
-        int max_name_width = display.width() - timestamp_width - 1;
-        
-        char filtered_recent_name[sizeof(a->name)];
-        display.translateUTF8ToBlocks(filtered_recent_name, a->name, sizeof(filtered_recent_name));
-        display.drawTextEllipsized(0, y, max_name_width, filtered_recent_name);
-        display.setCursor(display.width() - timestamp_width - 1, y);
-        display.print(tmp);
+      static char names[UI_RECENT_LIST_SIZE][33];
+      FmHeardRow rows[UI_RECENT_LIST_SIZE];
+      int n = 0;
+      for (int i = 0; i < UI_RECENT_LIST_SIZE; i++) {
+        if (recent[i].name[0] == 0) continue;  // empty slot
+        fmDisplayName(names[n], sizeof(names[n]), recent[i].name, recent[i].pubkey_prefix);
+        rows[n].name = names[n];
+        rows[n].age = fmAge(now_ts, recent[i].recv_timestamp);
+        n++;
       }
-      display.setColor(UIColor::primary_txt);
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "Advert: " PRESS_LABEL);
+      fmDrawHeard(c, f, a, rows, n);
     } else if (_page == HomePage::TRACKING) {
-      the_mesh.getRecentlyHeard(recent, UI_RECENT_LIST_SIZE);
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      // own position = fresh fix (<= 2 min) from the GPS duty cycle
-      GpsCycle& gps = the_mesh.gpsCycle();
-      bool own_gps = gps.hasFreshFix();
-      double own_lat = gps.latitude() / 1000000.0;
-      double own_lon = gps.longitude() / 1000000.0;
-      int y = 20;
-      int max_y = (display.height() >= 128) ? 53 : 42;
-      // display-height-adaptive limit: 3 nodes on small display (y<=42), 4 on large (y<=53)
-      // ensures footer line at display.height()-11 is never overlapped
-      for (int i = 0; i < UI_RECENT_LIST_SIZE && y <= max_y; i++) {
-        auto a = &recent[i];
-        if (a->name[0] == 0) continue;
-
-        // show favourites only (flags LSB = 1 -> favourite)
-        ContactInfo* ci = the_mesh.lookupContactByPubKey(a->pubkey_prefix, sizeof(a->pubkey_prefix));
-        if (ci == NULL || !(ci->flags & 0x01)) continue;
-
-        // Only show if at least one advert with GPS was received
-        if (!a->has_gps) continue;
-
-        char time_buf[8];
-        int secs = _rtc->getCurrentTime() - a->gps_timestamp;  // time since the last GPS advert
-        if (secs < 60)        sprintf(time_buf, "%ds", secs);
-        else if (secs < 3600) sprintf(time_buf, "%dm", secs / 60);
-        else                  sprintf(time_buf, "%dh", secs / 3600);
-
-        char dist_buf[10];
-        if (!own_gps) {
-          strcpy(dist_buf, "---");
-        } else if (ci == NULL || (ci->gps_lat == 0 && ci->gps_lon == 0)) {
-          strcpy(dist_buf, "?");
-        } else {
-          float dist = calcDistance(
-            own_lat, own_lon,
-            ci->gps_lat / 1000000.0, ci->gps_lon / 1000000.0
-          );
-          if (dist < 0)         strcpy(dist_buf, "?");
-          else if (dist < 1000) sprintf(dist_buf, "%dm", (int)dist);
-          else                  sprintf(dist_buf, "%.1fkm", dist / 1000.0f);
-        }
-
-        display.setColor(secs < 300 ? UIColor::primary_txt : UIColor::primary_txt);
-
-        char right_buf[20];
-        sprintf(right_buf, "%s %s", time_buf, dist_buf);
-        int right_w = display.getTextWidth(right_buf);
-        int max_name_w = display.width() - right_w - 2;
-        char filtered_tname[sizeof(a->name)];
-        display.translateUTF8ToBlocks(filtered_tname, a->name, sizeof(filtered_tname));
-        display.drawTextEllipsized(0, y, max_name_w, filtered_tname);
-        display.setCursor(display.width() - right_w - 1, y);
-        display.print(right_buf);
-        y += 11;  // only increment if the node was actually rendered
-      }
-
-      display.setColor(UIColor::primary_txt);
-#if UI_HAS_JOYSTICK
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "Settings: press Enter");
-#else
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "Settings: long press");
-#endif
-
+      int n = fmLoadFavs(now_ts);
+      fmDrawGroup(c, f, a, fm_favs, n, fm_favs_fix);
     } else if (_page == HomePage::RADIO) {
-      display.setCursor(0, 20);
-      sprintf(tmp, "FQ: %06.3f   SF: %d", _node_prefs->freq, _node_prefs->sf);
-      display.print(tmp);
-
-      display.setCursor(0, 31);
-      sprintf(tmp, "BW: %03.2f     CR: %d", _node_prefs->bw, _node_prefs->cr);
-      display.print(tmp);
-
-      // tx power,  noise floor
-      // Off-Grid flooding: relays skipped because another node relayed the advert first
-      bool fm_offgrid = the_mesh.isOffGridActive();
-      bool fm_large = display.height() >= 128;
-      display.setCursor(0, 42);
-      if (fm_offgrid && !fm_large) {   // L1: no free line, counter next to the TX power
-        sprintf(tmp, "TX: %ddBm  Skip: %lu", _node_prefs->tx_power_dbm, (unsigned long)the_mesh.getRelaySkipped());
-      } else {
-        sprintf(tmp, "TX: %ddBm", _node_prefs->tx_power_dbm);
-      }
-      display.print(tmp);
-      display.setCursor(0, 53);
-      sprintf(tmp, "Noise floor: %d", radio_driver.getNoiseFloor());
-      display.print(tmp);
-      if (fm_offgrid && fm_large) {
-        display.setCursor(0, 64);
-        sprintf(tmp, "Flood TX: %lu", (unsigned long)the_mesh.getNumSentFlood());
-        display.print(tmp);
-        display.setCursor(0, 75);
-        sprintf(tmp, "Relay skip: %lu", (unsigned long)the_mesh.getRelaySkipped());
-        display.print(tmp);
-      }
+      char fq[16], bw[12];
+      snprintf(fq, sizeof(fq), "%.3f", _node_prefs->freq);
+      fmFormatBw(bw, sizeof(bw), _node_prefs->bw);
+      FmRadioView r = { fq, bw, _node_prefs->sf, _node_prefs->cr, _node_prefs->tx_power_dbm,
+                        radio_driver.getNoiseFloor(), the_mesh.isOffGridActive(),
+                        (uint32_t)the_mesh.getNumSentFlood(), (uint32_t)the_mesh.getRelaySkipped() };
+      fmDrawRadio(c, f, a, r);
 #if ENV_INCLUDE_GPS == 1
     } else if (_page == HomePage::GPS) {
       LocationProvider* nmea = sensors.getLocationProvider();
-      char buf[50];
-      int y = 18;
-      bool gps_state = _task->getGPSState();
-#ifdef PIN_GPS_SWITCH
-      bool hw_gps_state = digitalRead(PIN_GPS_SWITCH);
-      if (gps_state != hw_gps_state) {
-        strcpy(buf, gps_state ? "gps off(hw)" : "gps off(sw)");
-      } else {
-        strcpy(buf, gps_state ? "gps on" : "gps off");
-      }
-#else
-      strcpy(buf, gps_state ? "gps on" : "gps off");
-#endif
-      display.drawTextLeftAlign(0, y, buf);
+      char lat[16] = "", lon[16] = "", alt[16] = "";
+      FmGpsView g = { (bool)_node_prefs->gps_enabled, false, 0, lat, lon, alt };
+  #ifdef PIN_GPS_SWITCH
+      if (g.on && !GpsCycle::hardwareSwitchOn()) {
+        fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, "GPS switch is off");
+      } else
+  #endif
       if (nmea == NULL) {
-        y = y + 12;
-        display.drawTextLeftAlign(0, y, "Can't access GPS");
+        fmDrawEmpty(c, f, a, fmIcon16_target, fmIcon8_target, "No GPS");
       } else {
-        bool gps_actually_valid = nmea->isEnabled() && nmea->isValid();
-        strcpy(buf, gps_actually_valid ? "fix" : "no fix");
-        display.drawTextRightAlign(display.width()-1, y, buf);
-        y = y + 12;
-        display.drawTextLeftAlign(0, y, "sat");
-        if (gps_actually_valid) {
-          sprintf(buf, "%d", nmea->satellitesCount());
-        } else {
-          strcpy(buf, "---");
+        g.fix = nmea->isActive() && nmea->isValid();
+        if (g.fix) {
+          g.sats = nmea->satellitesCount();
+          snprintf(lat, sizeof(lat), "%.5f", nmea->getLatitude() / 1000000.0);
+          snprintf(lon, sizeof(lon), "%.5f", nmea->getLongitude() / 1000000.0);
+          snprintf(alt, sizeof(alt), "%ld m", (long)(nmea->getAltitude() / 1000));
         }
-        display.drawTextRightAlign(display.width()-1, y, buf);
-        y = y + 12;
-        display.drawTextLeftAlign(0, y, "pos");
-        if (gps_actually_valid) {
-          sprintf(buf, "%.4f %.4f",
-            nmea->getLatitude()/1000000., nmea->getLongitude()/1000000.);
-        } else {
-          strcpy(buf, "---");
-        }
-        display.drawTextRightAlign(display.width()-1, y, buf);
-        y = y + 12;
-        display.drawTextLeftAlign(0, y, "alt");
-        if (gps_actually_valid) {
-          sprintf(buf, "%.2f", nmea->getAltitude()/1000.);
-        } else {
-          strcpy(buf, "---");
-        }
-        display.drawTextRightAlign(display.width()-1, y, buf);
-        y = y + 12;
+        fmDrawGps(c, f, a, g);
       }
+      delay_ms = 2000;
 #endif
 #if UI_SENSORS_PAGE == 1
     } else if (_page == HomePage::SENSORS) {
-      int y = 18;
       refresh_sensors();
       char buf[30];
       char name[30];
       LPPReader r(sensors_lpp.getBuffer(), sensors_lpp.getSize());
-
       for (int i = 0; i < sensors_scroll_offset; i++) {
         uint8_t channel, type;
         r.readHeader(channel, type);
         r.skipData(type);
       }
-
-      for (int i = 0; i < (sensors_scroll?UI_RECENT_LIST_SIZE:sensors_nb); i++) {
+      int y = a.y;
+      for (int i = 0; i < (sensors_scroll ? UI_RECENT_LIST_SIZE : sensors_nb); i++) {
         uint8_t channel, type;
         if (!r.readHeader(channel, type)) { // reached end, reset
           r.reset();
           r.readHeader(channel, type);
         }
-
-        display.setCursor(0, y);
         float v;
         switch (type) {
-          case LPP_GPS: // GPS
-            float lat, lon, alt;
-            r.readGPS(lat, lon, alt);
-            strcpy(name, "gps"); sprintf(buf, "%.4f %.4f", lat, lon);
-            break;
-          case LPP_VOLTAGE:
-            r.readVoltage(v);
-            strcpy(name, "voltage"); sprintf(buf, "%6.2f", v);
-            break;
-          case LPP_CURRENT:
-            r.readCurrent(v);
-            strcpy(name, "current"); sprintf(buf, "%.3f", v);
-            break;
-          case LPP_TEMPERATURE:
-            r.readTemperature(v);
-            strcpy(name, "temperature"); sprintf(buf, "%.2f", v);
-            break;
-          case LPP_RELATIVE_HUMIDITY:
-            r.readRelativeHumidity(v);
-            strcpy(name, "humidity"); sprintf(buf, "%.2f", v);
-            break;
-          case LPP_BAROMETRIC_PRESSURE:
-            r.readPressure(v);
-            strcpy(name, "pressure"); sprintf(buf, "%.2f", v);
-            break;
-          case LPP_ALTITUDE:
-            r.readAltitude(v);
-            strcpy(name, "altitude"); sprintf(buf, "%.0f", v);
-            break;
-          case LPP_POWER:
-            r.readPower(v);
-            strcpy(name, "power"); sprintf(buf, "%6.2f", v);
-            break;
-          default:
-            r.skipData(type);
-            strcpy(name, "unk"); sprintf(buf, "");
+          case LPP_GPS: { float lat, lon, alt; r.readGPS(lat, lon, alt); strcpy(name, "gps"); snprintf(buf, sizeof(buf), "%.4f %.4f", lat, lon); break; }
+          case LPP_VOLTAGE: r.readVoltage(v); strcpy(name, "voltage"); snprintf(buf, sizeof(buf), "%.2f", v); break;
+          case LPP_CURRENT: r.readCurrent(v); strcpy(name, "current"); snprintf(buf, sizeof(buf), "%.3f", v); break;
+          case LPP_TEMPERATURE: r.readTemperature(v); strcpy(name, "temperature"); snprintf(buf, sizeof(buf), "%.2f", v); break;
+          case LPP_RELATIVE_HUMIDITY: r.readRelativeHumidity(v); strcpy(name, "humidity"); snprintf(buf, sizeof(buf), "%.2f", v); break;
+          case LPP_BAROMETRIC_PRESSURE: r.readPressure(v); strcpy(name, "pressure"); snprintf(buf, sizeof(buf), "%.2f", v); break;
+          case LPP_ALTITUDE: r.readAltitude(v); strcpy(name, "altitude"); snprintf(buf, sizeof(buf), "%.0f", v); break;
+          case LPP_POWER: r.readPower(v); strcpy(name, "power"); snprintf(buf, sizeof(buf), "%.2f", v); break;
+          default: r.skipData(type); strcpy(name, "unk"); buf[0] = 0;
         }
-        display.setCursor(0, y);
-        display.print(name);
-        display.setCursor(
-          display.width()-display.getTextWidth(buf)-1, y
-        );
-        display.print(buf);
-        y = y + 12;
+        if (y + f.body->lineHeight() - 2 > a.b) break;
+        c.text(*f.body, a.x, y, name);
+        fm::textR(c, *f.body, a.x + a.w, y, buf);
+        y += f.pitch + 1;
       }
       if (sensors_scroll) sensors_scroll_offset = (sensors_scroll_offset+1)%sensors_nb;
       else sensors_scroll_offset = 0;
 #endif
 #if UI_DISCOVER_SCREEN
     } else if (_page == HomePage::DISCOVERY) {
-      // upstream repeater discovery page
-      int count = disc_nodes_count;
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      int y = 20;
-      for (int i = 0; i < count; i++, y += 11) {
-        char name[32];
-        auto a = &discovered[i];
-        if ((a->name[0] == 0) || !discovery_disp_names) {
-          mesh::Utils::toHex(name, a->pubkey_prefix, 4);
-        } else {
-          strncpy(name, a->name, 32);
-        }
-        char filtered_name[sizeof(name)];
-        char snr_s[12];
-        if (strlen(name) <= 8) { // display snr_o
-          sprintf(snr_s, "%02.1f>%02.1f", a->snr_out, a->snr_in);
-        } else {
-          sprintf(snr_s, "%02.1f", a->snr_in);
-        }
-        int snr_width = display.getTextWidth(snr_s);
-        int max_name_width = display.width() - snr_width - 1;
-        display.translateUTF8ToBlocks(filtered_name, name, sizeof(filtered_name));
-        display.drawTextEllipsized(0, y, max_name_width, filtered_name);
-        display.setCursor(display.width() - snr_width - 1, y);
-        display.print(snr_s);
+      static char names[DISCOVERED_NODES_TABLE_SIZE][33];
+      FmRepeaterRow rows[DISCOVERED_NODES_TABLE_SIZE];
+      int n = (int)disc_nodes_count;
+      for (int i = 0; i < n; i++) {
+        auto d = &discovered[i];
+        if (d->name[0] != 0 && _node_prefs->ui_nd_name) fmDisplayName(names[i], sizeof(names[i]), d->name, d->pubkey_prefix);
+        else mesh::Utils::toHex(names[i], d->pubkey_prefix, 4);
+        rows[i].name = names[i];
+        rows[i].snrOut = d->snr_out;
+        rows[i].snrIn = d->snr_in;
       }
-      if (millis() < discovery_req_time + 5000) {
-        return 1000; // more frequent updates just after req
-      } else if (count < DISCOVERED_NODES_TABLE_SIZE -1) { // show only 5 sec after last disc
-        // FieldMesh: hint line at the usual footer position (relative to display height)
-        display.drawTextCentered(display.width() / 2, display.height() - 13, "Discover: " PRESS_LABEL);
-      }
+      bool searching = discovery_req_time != 0 && millis() < discovery_req_time + 5000;
+      if (n == 0 && searching) fmDrawEmpty(c, f, a, fmIcon16_rss, fmIcon8_rss, "Searching...");
+      else fmDrawRepeaters(c, f, a, rows, n, discovery_req_time != 0);
+      if (searching) delay_ms = 1000;   // more frequent updates just after the request
 #endif
     } else if (_page == HomePage::SOS) {
-      // SOS page — icon + hint for long press
-      if (display.height() >= 128) {
-        // Large display: "SOS" + icon in upper half
-        // Icon at same position as SOSSendScreen (display.height()/2 - 24)
-        display.setColor(UIColor::warning_txt);
-        display.setTextSize(3);
-        display.drawTextCentered(display.width() / 2, 30, "SOS");
-        display.setTextSize(1);
-        display.setColor(UIColor::primary_txt);
-        display.drawXbm((display.width() - 48) / 2, display.height() / 2 - 24, advert_icon_large, 48, 48);
-      } else {
-        // Small display: compact icon, keep existing size
-        display.setColor(UIColor::primary_txt);
-        display.drawXbm((display.width() - 32) / 2, 16, advert_icon, 32, 32);
-      }
-      display.setColor(UIColor::primary_txt);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "SOS: " PRESS_LABEL);
+      fmDrawSosPage(c, f, a);
     }
-    return 5000;   // next render after 5000 ms
+
+    if (!f.large) {
+      unsigned long ms = millis();
+      if (ms < _nav_until) {   // carousel after a page change
+        float shift = 0;
+        unsigned long dt = ms - _anim_t0;
+        if (dt < 220) {
+          float t = dt / 220.0f, e = 1 - (1 - t) * (1 - t) * (1 - t);   // ease-out
+          shift = (1 - e) * _anim_dir;
+          delay_ms = 30;
+        } else if ((int)(_nav_until - ms) < delay_ms) {
+          delay_ms = (int)(_nav_until - ms) + 1;
+        }
+        fmDrawCarousel(c, _tabs, HomePage::Count, _page, shift);
+      }
+      FmStatus st = fmStatusOf(_task);
+      if (st.gpsOn && !st.gpsFix && delay_ms > 500) delay_ms = 500;   // searching GPS ring blinks
+    }
+    return delay_ms;
   }
 
   bool handleInput(char c) override {
     if (c == KEY_LEFT || c == KEY_PREV) {
-      _page = (_page + HomePage::Count - 1) % HomePage::Count;
+      changePage(-1);
       return true;
     }
     if (c == KEY_NEXT || c == KEY_RIGHT) {
-      _page = (_page + 1) % HomePage::Count;
-      if (_page == HomePage::RECENT) {
-        _task->showAlert("Recent adverts", 800);
-      }
-      if (_page == HomePage::TRACKING) {
-        _task->showAlert("Tracking", 800);
-      }
-#if UI_DISCOVER_SCREEN
-      if (_page == HomePage::DISCOVERY) {
-        _task->showAlert("Repeater disc", 800);
-      }
-#endif
+      changePage(1);
       return true;
     }
 #if UI_HAS_JOYSTICK
@@ -842,7 +705,8 @@ public:
       return true;
     }
     if (c == KEY_SELECT && _page == HomePage::DISCOVERY) {
-      discovery_disp_names = !discovery_disp_names;
+      _node_prefs->ui_nd_name = !_node_prefs->ui_nd_name;   // same setting as "set ui.nd_name"
+      the_mesh.savePrefs();
       return true;
     }
 #endif
@@ -856,6 +720,7 @@ public:
 #endif
   bool isOnRecentPage()   const { return _page == HomePage::RECENT; }
   bool isOnTrackingPage() const { return _page == HomePage::TRACKING; }
+  bool isOnRadioPage()    const { return _page == HomePage::RADIO; }
 #if ENV_INCLUDE_GPS == 1
   bool isOnGpsPage()      const { return _page == HomePage::GPS; }
 #else
@@ -879,12 +744,16 @@ class MsgHistoryScreen : public UIScreen {
     char msg[80];
     bool is_favorite;
     bool valid;           // true = entry in use, false = deleted/empty
+    bool has_key;         // 2.4: direct message from a known contact -> reply as direct message
+    uint8_t key[FM_KEY_PREFIX];
+    int8_t ch_idx;        // 2.4: channel message -> reply to this channel (-1: none)
   };
   #define MAX_HISTORY_MSGS 32
   int num_total;            // number of valid entries in RAM = message counter on HomeScreen
   int head;                 // index added last
   int display_idx;          // message currently shown
   bool _show_favorites_only;
+  int _scroll = 0, _max_scroll = 0;   // lines of a long message (2.4)
   MsgEntry history[MAX_HISTORY_MSGS];
 
   // Search backwards from start_idx for the first valid (and visible) entry
@@ -938,12 +807,14 @@ public:
   // Called by MsgFilterScreen before setCurrScreen()
   void setFilter(bool favorites_only) {
     _show_favorites_only = favorites_only;
+    _scroll = 0;
     int v = firstValidFrom(head);
     display_idx = (v >= 0) ? v : head;
   }
 
   // Add new message — only when app is NOT connected (called by UITask::newMsg)
-  void addMessage(uint8_t path_len, const char* from_name, const char* msg_text, bool is_favorite = false, const char* channel_name = nullptr) {
+  void addMessage(uint8_t path_len, const char* from_name, const char* msg_text, bool is_favorite = false, const char* channel_name = nullptr,
+                  const uint8_t* sender_key = nullptr, int ch_idx = -1) {
     head = (head + 1) % MAX_HISTORY_MSGS;
 
     // If the new head slot was still occupied (ring buffer full): correct the counter
@@ -970,9 +841,12 @@ public:
     }
 
     strncpy(p->msg, msg_text ? msg_text : "", sizeof(p->msg) - 1);
+    if (sender_key) { memcpy(p->key, sender_key, FM_KEY_PREFIX); p->has_key = true; }
+    p->ch_idx = (int8_t)ch_idx;
 
     num_total++;
     display_idx = head;
+    _scroll = 0;
     _task->setUnreadCount(num_total); // update the HomeScreen counter
   }
 
@@ -995,8 +869,19 @@ public:
     }
   }
 
+  // 2.4: favourites' messages can be answered: channel messages in their channel, direct messages
+  // as a direct message to the sender
+  static bool canReply(const MsgEntry& e) { return e.is_favorite && (e.ch_idx >= 0 || e.has_key); }
+
+  int getNumFavorites() const {
+    int n = 0;
+    for (int i = 0; i < MAX_HISTORY_MSGS; i++) if (history[i].valid && history[i].is_favorite) n++;
+    return n;
+  }
+
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
 
     // Ensure display_idx is valid and visible
     if (!history[display_idx].valid ||
@@ -1005,116 +890,56 @@ public:
       display_idx = (v >= 0) ? v : head;
     }
 
-    // count visible entries
-    int visible = 0;
+    // visible entries and the position of the shown one (newest first)
+    int visible = 0, pos = 0;
     for (int i = 0; i < MAX_HISTORY_MSGS; i++) {
-      if (history[i].valid && (!_show_favorites_only || history[i].is_favorite)) visible++;
+      int idx = (head + MAX_HISTORY_MSGS - i) % MAX_HISTORY_MSGS;
+      if (history[idx].valid && (!_show_favorites_only || history[idx].is_favorite)) {
+        if (idx == display_idx) pos = visible;
+        visible++;
+      }
     }
 
     if (visible == 0) {
-      display.setColor(UIColor::primary_txt);
-      display.fillRect(0, 0, display.width(), 11);
-      display.setColor(UIColor::window_bkg);
-      display.drawTextCentered(display.width() / 2, 1, "Messages");
-      display.setColor(UIColor::primary_txt);
-      const char* msg = _show_favorites_only ? "No favorites" : "No messages";
-      display.drawTextCentered(display.width() / 2, display.height() / 2 - 4, msg);
-#if !UI_HAS_JOYSTICK
-      display.setCursor(0, display.height() - 13);
-      display.print("dbl=back  long=clear");
-#endif
+      FmArea a = fmSubFrame(c, f, _task, "Messages", FM_H_VIEW, FM_N(FM_H_VIEW));
+      fmDrawEmpty(c, f, a, fmIcon16_envelope_closed, fmIcon8_envelope_closed,
+                  _show_favorites_only ? "No favourites" : "No messages");
       return 5000;
     }
 
     auto p = &history[display_idx];
+    char title[33], from[33];
+    fmChannelTitle(title, sizeof(title), p->channel_tag);
+    fmDisplayName(from, sizeof(from), p->from_name);
+    bool reply = canReply(*p);
+    FmArea a = reply ? fmSubFrame(c, f, _task, title, FM_H_VIEW_REPLY, FM_N(FM_H_VIEW_REPLY))
+                     : fmSubFrame(c, f, _task, title, FM_H_VIEW, FM_N(FM_H_VIEW));
+    FmMsgView m = { from, p->is_favorite, fmAge(_rtc->getCurrentTime(), p->timestamp), pos, visible,
+                    fmMessageBody(p->msg, p->from_name) };
+    _max_scroll = fmDrawMessage(c, f, a, m, _scroll);
+    if (_scroll > _max_scroll) _scroll = _max_scroll;
 
-    // Title bar: channel tag + name left-aligned, time right-aligned (M1)
-    // L1: centred (little space)
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-
-    char filtered_name[33];
-    display.translateUTF8ToBlocks(filtered_name, p->from_name, sizeof(filtered_name));
-
-    // Prepare timestamp (needed for both layouts)
-    char time_buf[8];
-    uint32_t ts = p->timestamp;
-    formatRelTime(time_buf, sizeof(time_buf), _rtc->getCurrentTime(), ts);
-
-    if (display.height() >= 128) {
-      // M1: channel tag + name left-aligned, * immediately after, time right-aligned
-      // Set time on the right first so the available left space is known
-      int tw = display.getTextWidth(time_buf);
-      display.setCursor(display.width() - tw - 2, 1);
-      display.print(time_buf);
-
-      // Name left-aligned: "Public *" (channel) or "[DM] NodeName *" (direct)
-      char left_part[48];
-      bool is_dm = (strcmp(p->channel_tag, "[DM]") == 0);
-      if (is_dm) {
-        snprintf(left_part, sizeof(left_part), p->is_favorite ? "%s %s *" : "%s %s", p->channel_tag, filtered_name);
-      } else {
-        snprintf(left_part, sizeof(left_part), p->is_favorite ? "%s *" : "%s", p->channel_tag);
-      }
-      display.setCursor(0, 1);
-      display.print(left_part);
-    } else {
-      // L1: little space - centred
-      bool is_dm = (strcmp(p->channel_tag, "[DM]") == 0);
-      char title[48];
-      if (is_dm) {
-        snprintf(title, sizeof(title), "%s %s", p->channel_tag, filtered_name);
-      } else {
-        snprintf(title, sizeof(title), "%s", p->channel_tag);
-      }
-      if (p->is_favorite) {
-        if (strlen(title) < sizeof(title) - 3) strcat(title, " *");
-      }
-      display.drawTextCentered(display.width() / 2, 1, title);
-    }
-    display.setColor(UIColor::primary_txt);
-
-    if (display.height() >= 128) {
-      // M1: separator line + message text + footer
-      display.setColor(UIColor::primary_txt);
-      display.drawRect(0, 12, display.width(), 1);
-
-      char filtered_msg[sizeof(p->msg)];
-      display.translateUTF8ToBlocks(filtered_msg, p->msg, sizeof(filtered_msg));
-      display.setCursor(0, 15);
-      display.printWordWrap(filtered_msg, display.width());
-
-      display.setCursor(0, display.height() - 13);
-      display.print("short=next  dbl=back");
-    } else {
-      // L1: time in yellow, then text
-      display.setCursor(0, 13);
-      display.setColor(UIColor::primary_txt);
-      display.print(time_buf);
-
-      char filtered_msg[sizeof(p->msg)];
-      display.translateUTF8ToBlocks(filtered_msg, p->msg, sizeof(filtered_msg));
-      display.setCursor(0, 24);
-      display.setColor(UIColor::primary_txt);
-      display.printWordWrap(filtered_msg, display.width());
-      // No footer on L1 — back key is a physical button
-    }
-
-#if AUTO_OFF_MILLIS == 0
-    return 10000;
-#else
-    return 1000;
-#endif
+    return _task->autoOffMs() == 0 ? 10000 : 5000;
   }
 
   bool handleInput(char c) override {
 #if UI_HAS_JOYSTICK
-    if (c == KEY_NEXT) {
+    if (c == KEY_PREV) {   // up: scroll back
+      if (_scroll > 0) _scroll--;
+      return true;
+    }
+    if (c == KEY_NEXT || c == KEY_RIGHT) {
 #else
     if (c == KEY_NEXT || c == KEY_RIGHT) {
 #endif
+      // long message: scroll first
+      if (_scroll < _max_scroll) {
+        _scroll++;
+        return true;
+      }
       // Delete current message, navigate to next
+      _scroll = 0;
+      _max_scroll = 0;
       int next = nextValidFrom(display_idx);
       deleteEntry(display_idx);
       if (next >= 0 && history[next].valid) {
@@ -1126,23 +951,28 @@ public:
       return true;
     }
 
-    // Delete all: long press only (KEY_SELECT via handleLongPress) — M1 and L1 identical.
-    // KEY_ENTER (short joystick press on L1) is intentionally ignored.
-    if (c == KEY_SELECT) {
-      clearAll();
-      _task->gotoHomeScreen();
+    // 2.4: reply to a favourite (one button: hold, joystick: OK). "Delete all" is in the Messages menu now.
+    if (c == KEY_ENTER) {
+      auto p = &history[display_idx];
+      if (p->valid && canReply(*p)) {
+        _scroll = 0;
+        if (p->ch_idx >= 0) _task->replyToChannel((uint8_t)p->ch_idx, this);
+        else _task->replyTo(p->key, p->from_name, this);
+      }
       return true;
     }
 
 #if UI_HAS_JOYSTICK
     // L1: back key → return to MsgFilterScreen (without deleting)
-    if (c == KEY_BACK) {
+    if (c == KEY_BACK || c == KEY_LEFT) {
+      _scroll = 0;
       _task->gotoMsgFilter();
       return true;
     }
 #else
     // M1: double-click (KEY_PREV) = return to MsgFilterScreen (without deleting)
     if (c == KEY_PREV) {
+      _scroll = 0;
       _task->gotoMsgFilter();
       return true;
     }
@@ -1153,83 +983,50 @@ public:
 
 
 // ── Message Filter Screen ──────────────────────────────────────────────────
-// Menu: filter selection (All / Favorites) + on L1 also send entry and back.
+// Messages menu: all / favourites (with counts), on joystick boards also "Send message", back.
 class MsgFilterScreen : public UIScreen {
   UITask* _task;
   UIScreen* _history;
 
-  enum Filter { ALL = 0, FAVORITES = 1 } _filter;
-
 #if UI_HAS_JOYSTICK
-  enum Row { ROW_SHOW = 0, ROW_SEND, ROW_BACK, ROW_COUNT } _cursor;
+  enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_SEND, ROW_DELETE, ROW_BACK, ROW_COUNT } _cursor;
 #else
-  enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_BACK, ROW_COUNT } _cursor;
+  enum Row { ROW_ALL = 0, ROW_FAVORITES, ROW_REPLIES, ROW_DELETE, ROW_BACK, ROW_COUNT } _cursor;
 #endif
+  NodePrefs* _prefs;
 
 public:
-  MsgFilterScreen(UITask* task, UIScreen* history)
-    : _task(task), _history(history), _filter(ALL)
-#if UI_HAS_JOYSTICK
-    , _cursor(ROW_SHOW)
-#else
-    , _cursor(ROW_ALL)
-#endif
-  {}
+  MsgFilterScreen(UITask* task, UIScreen* history, NodePrefs* prefs)
+    : _task(task), _history(history), _cursor(ROW_ALL), _prefs(prefs) {}
 
-  Filter getFilter() const { return _filter; }
+  // 2.4: was a long press in the message view (that is "reply" now)
+  void deleteAll() {
+    MsgHistoryScreen* h = (MsgHistoryScreen*)_history;
+    if (h->getNumTotal() == 0) { _task->showAlert("No messages", 1000); return; }
+    h->clearAll();
+    _task->notify(UIEventType::ack);
+    _task->showAlert("All deleted", 1500);
+  }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar inverted
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    display.drawTextCentered(display.width() / 2, 1, "Messages");
-    display.setColor(UIColor::primary_txt);
-
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    MsgHistoryScreen* h = (MsgHistoryScreen*)_history;
+    FmMenuItem items[ROW_COUNT] = {
+      { "All messages", &fmIcon16_envelope_closed, &fmIcon8_envelope_closed, FM_MENU_COUNT, h->getNumTotal(), false },
+      { "Favourites", &fmIcon16_star, &fmIcon8_star, FM_MENU_COUNT, h->getNumFavorites(), false },
 #if UI_HAS_JOYSTICK
-    // L1: 3-line menu
-    const char* rows[] = { NULL, "Send Message", "Back" };
-    for (uint8_t i = 0; i < ROW_COUNT; i++) {
-      int y = 15 + i * 14;
-      bool sel = (i == (uint8_t)_cursor);
-      if (sel) {
-        display.fillRect(0, y - 1, display.width(), 12);
-        display.setColor(UIColor::window_bkg);
-      } else {
-        display.setColor(UIColor::primary_txt);
-      }
-      display.setCursor(0, y);
-      display.print(sel ? ">" : " ");
-      display.setCursor(8, y);
-      if (i == ROW_SHOW) {
-        // "Show: [All      ]" or "Show: [Favorites]"
-        display.print("Show: [");
-        display.print(_filter == ALL ? "All      " : "Favorites");
-        display.print("]");
-      } else {
-        display.print(rows[i]);
-      }
-      display.setColor(UIColor::primary_txt);
-    }
+      { "Send message", &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false, nullptr },
 #else
-    // M1: 3-line menu (All / Favorites / Back) — analogous to OutdoorMenuScreen
-    const char* labels[] = { "[ All ]", "[ Favorites ]", "Back" };
-    for (uint8_t i = 0; i < ROW_COUNT; i++) {
-      int y = 16 + i * 16;
-      bool sel = (i == (uint8_t)_cursor);
-      display.setCursor(0, y);
-      display.setColor(sel ? UIColor::primary_txt : UIColor::primary_txt);
-      display.print(sel ? "> " : "  ");
-      display.print(labels[i]);
-    }
-    // M1: hint text
-    display.setCursor(0, display.height() - 13);
-    display.setColor(UIColor::primary_txt);
-    display.print("short=next  long=select");
+      { "Quick replies", &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_VALUE, 0, false,
+        FM_QUICK_REPLY_LANG_NAMES[_prefs->quick_reply_lang < FM_QUICK_REPLY_LANGS ? _prefs->quick_reply_lang : 0] },
 #endif
-    return 200;
+      { "Delete all", &fmIcon16_trash, &fmIcon8_trash, FM_MENU_PLAIN, 0, false, nullptr },
+      { "Back", &fmIcon16_chevron_left, &fmIcon8_chevron_left, FM_MENU_PLAIN, 0, false },
+    };
+    FmArea a = fmSubFrame(c, f, _task, "Messages", FM_H_MENU, FM_N(FM_H_MENU));
+    fmDrawMenu(c, f, a, items, ROW_COUNT, _cursor);
+    return 5000;
   }
 
   bool handleInput(char c) override {
@@ -1242,46 +1039,49 @@ public:
       _cursor = (Row)(((int)_cursor + 1) % ROW_COUNT);
       return true;
     }
-    // L/R on ROW_SHOW: toggle filter
-    if ((c == KEY_LEFT || c == KEY_RIGHT) && _cursor == ROW_SHOW) {
-      _filter = (_filter == ALL) ? FAVORITES : ALL;
-      return true;
-    }
-    if (c == KEY_ENTER) {
+    if (c == KEY_ENTER || c == KEY_RIGHT) {
       switch (_cursor) {
-        case ROW_SHOW:
-          ((MsgHistoryScreen*)_history)->setFilter(_filter == FAVORITES);
+        case ROW_ALL:
+        case ROW_FAVORITES:
+          ((MsgHistoryScreen*)_history)->setFilter(_cursor == ROW_FAVORITES);
           _task->setCurrScreen(_history);
           break;
         case ROW_SEND:
           _task->gotoChannelSelect();
           break;
-        case ROW_BACK:
+        case ROW_DELETE:
+          deleteAll();
+          break;
+        default:
           _task->gotoHomeScreen();
           break;
-        default: break;
       }
       return true;
     }
-    // Back button or KEY_SELECT → return to HomeScreen
-    if (c == KEY_SELECT || c == KEY_BACK) {
+    // Back button, left or KEY_SELECT → return to HomeScreen
+    if (c == KEY_SELECT || c == KEY_BACK || c == KEY_LEFT) {
       _task->gotoHomeScreen();
       return true;
     }
 #else
-    // M1: short press = next entry, long press = select (via handleLongPress → KEY_ENTER)
+    // one button: press = next entry, hold = select (via handleLongPress → KEY_ENTER), 2x = back
     if (c == KEY_NEXT || c == KEY_RIGHT) {
       _cursor = (Row)(((int)_cursor + 1) % ROW_COUNT);
       return true;
     }
     if (c == KEY_PREV || c == KEY_LEFT) {
-      _cursor = (Row)(((int)_cursor + ROW_COUNT - 1) % ROW_COUNT);
+      _task->gotoHomeScreen();
       return true;
     }
     if (c == KEY_ENTER) {
-      // Execute selection
       if (_cursor == ROW_BACK) {
         _task->gotoHomeScreen();
+      } else if (_cursor == ROW_DELETE) {
+        deleteAll();
+      } else if (_cursor == ROW_REPLIES) {   // switch the language of the quick replies
+        _prefs->quick_reply_lang = (_prefs->quick_reply_lang + 1) % FM_QUICK_REPLY_LANGS;
+        the_mesh.savePrefs();
+        _task->notify(UIEventType::ack);
       } else {
         ((MsgHistoryScreen*)_history)->setFilter(_cursor == ROW_FAVORITES);
         _task->setCurrScreen(_history);
@@ -1308,6 +1108,9 @@ class FavPreviewScreen : public UIScreen {
     char     from_name[33];
     char     channel_tag[16];
     char     msg[80];
+    bool     has_key;
+    uint8_t  key[FM_KEY_PREFIX];
+    int      ch_idx;
   } _entry;
   bool _has_entry = false;
 
@@ -1320,8 +1123,12 @@ public:
   }
 
   // Called by UITask::newMsg() — always overwrites the last entry.
-  void setMessage(uint8_t path_len, const char* from_name, const char* text, const char* channel_name = nullptr) {
+  void setMessage(uint8_t path_len, const char* from_name, const char* text, const char* channel_name = nullptr,
+                  const uint8_t* sender_key = nullptr, int ch_idx = -1) {
     _entry.timestamp = _rtc->getCurrentTime();
+    _entry.ch_idx = ch_idx;
+    _entry.has_key = sender_key != nullptr;
+    if (sender_key) memcpy(_entry.key, sender_key, FM_KEY_PREFIX);
     strncpy(_entry.from_name, from_name, sizeof(_entry.from_name) - 1);
     _entry.from_name[sizeof(_entry.from_name) - 1] = 0;
     // channel name (or "[DM]" from onMessageRecv) first, path_len only as fallback
@@ -1339,84 +1146,33 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
     if (!_has_entry) {
       // should never happen - just in case
       _task->gotoHomeScreen();
       return 100;
     }
-
-    // title bar: channel tag + name + * (inverted as everywhere)
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    char filtered_name[33];
-    display.translateUTF8ToBlocks(filtered_name, _entry.from_name, sizeof(filtered_name));
-
-    // timestamp
-    char time_buf[8];
-    uint32_t ts = _entry.timestamp;
-    formatRelTime(time_buf, sizeof(time_buf), _rtc->getCurrentTime(), ts);
-
-    if (display.height() >= 128) {
-      // M1: time right-aligned, name + channel tag + * left-aligned (analogous to MsgHistoryScreen)
-      int tw = display.getTextWidth(time_buf);
-      display.setCursor(display.width() - tw - 2, 1);
-      display.print(time_buf);
-
-      char left_part[48];
-      if (strcmp(_entry.channel_tag, "[DM]") == 0) {
-        snprintf(left_part, sizeof(left_part), "%s %s *", _entry.channel_tag, filtered_name);
-      } else {
-        snprintf(left_part, sizeof(left_part), "%s *", _entry.channel_tag);
-      }
-      display.setCursor(0, 1);
-      display.print(left_part);
-    } else {
-      // L1: centred
-      char title[48];
-      if (strcmp(_entry.channel_tag, "[DM]") == 0) {
-        snprintf(title, sizeof(title), "%s %s *", _entry.channel_tag, filtered_name);
-      } else {
-        snprintf(title, sizeof(title), "%s *", _entry.channel_tag);
-      }
-      display.drawTextCentered(display.width() / 2, 1, title);
-    }
-    display.setColor(UIColor::primary_txt);
-
-    if (display.height() >= 128) {
-      // M1: separator line + message text
-      display.drawRect(0, 12, display.width(), 1);
-      char filtered_msg[sizeof(_entry.msg)];
-      display.translateUTF8ToBlocks(filtered_msg, _entry.msg, sizeof(filtered_msg));
-      display.setCursor(0, 15);
-      display.printWordWrap(filtered_msg, display.width());
-      // No footer — this is a popup, operation is self-explanatory
-    } else {
-      // L1: time in yellow, then text
-      display.setCursor(0, 13);
-      display.setColor(UIColor::primary_txt);
-      display.print(time_buf);
-
-      char filtered_msg[sizeof(_entry.msg)];
-      display.translateUTF8ToBlocks(filtered_msg, _entry.msg, sizeof(filtered_msg));
-      display.setCursor(0, 24);
-      display.setColor(UIColor::primary_txt);
-      display.printWordWrap(filtered_msg, display.width());
-    }
-
-#if AUTO_OFF_MILLIS == 0
-    return 10000;
-#else
-    return 1000;
-#endif
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    char title[33], from[33];
+    fmChannelTitle(title, sizeof(title), _entry.channel_tag);
+    fmDisplayName(from, sizeof(from), _entry.from_name);
+    bool reply = _entry.ch_idx >= 0 || _entry.has_key;
+    FmArea a = reply ? fmSubFrame(c, f, _task, title, FM_H_POPUP_REPLY, FM_N(FM_H_POPUP_REPLY))
+                              : fmSubFrame(c, f, _task, title, FM_H_POPUP, FM_N(FM_H_POPUP));
+    FmMsgView m = { from, true, fmAge(_rtc->getCurrentTime(), _entry.timestamp), 0, 0,
+                    fmMessageBody(_entry.msg, _entry.from_name) };
+    fmDrawMessage(c, f, a, m, 0);
+    return _task->autoOffMs() == 0 ? 10000 : 5000;
   }
 
   bool handleInput(char c) override {
-    // M1: short press (KEY_NEXT) = dismiss
-    // L1: back button (KEY_BACK) or short joystick press (KEY_ENTER) = dismiss
-    // long press does nothing on this screen on purpose
+    // one button: press = close, hold = reply (via handleLongPress -> KEY_ENTER)
+    // joystick: OK = reply (close if the sender is unknown), Back = close
+    if (c == KEY_ENTER && _has_entry && (_entry.ch_idx >= 0 || _entry.has_key)) {   // afterwards back to the home screen
+      if (_entry.ch_idx >= 0) _task->replyToChannel((uint8_t)_entry.ch_idx, nullptr);
+      else _task->replyTo(_entry.key, _entry.from_name, nullptr);
+      return true;
+    }
     if (c == KEY_NEXT || c == KEY_BACK || c == KEY_ENTER) {
       _task->gotoHomeScreen();
       return true;
@@ -1433,6 +1189,10 @@ class MsgComposeScreen : public UIScreen {
   UITask*   _task;
   UIScreen* _channel_select;  // accessible for ChannelSelectScreen::setCompose() (set in constructor)
   uint8_t   _channel_idx;
+  bool      _direct = false;          // 2.4: direct message to a favourite instead of a channel
+  bool      _reply = false;           // 2.4: answer from the messages: afterwards back there
+  uint8_t   _dm_key[PUB_KEY_SIZE];
+  char      _dm_name[33];
 
   char    _text[21];   // max 20 characters + terminator
   uint8_t _text_len;
@@ -1449,13 +1209,19 @@ class MsgComposeScreen : public UIScreen {
       _task->showAlert("Empty!", 1000);
       return;
     }
+    if (_direct) {   // retried like the app; the details page shows the state
+      if (_task->startDirectMessage(_dm_key, _text)) _task->notify(UIEventType::ack);
+      else _task->showAlert("Still sending", 1500);
+      _task->returnFromDirect();
+      return;
+    }
     if (the_mesh.sendChannelMessage(_channel_idx, _text)) {
       _task->notify(UIEventType::ack);
       _task->showAlert("Sent!", 1500);
     } else {
       _task->showAlert("Send failed!", 2000);
     }
-    _task->gotoMsgFilter();
+    if (_reply) _task->returnFromDirect(); else _task->gotoMsgFilter();
   }
 
 public:
@@ -1465,7 +1231,23 @@ public:
     _text[0] = 0;
   }
 
+  void resetChannelReply(uint8_t channel_idx) {
+    reset(channel_idx);
+    _reply = true;
+  }
+
+  void resetDirect(const uint8_t* pub_key, const char* name) {
+    reset(0);
+    _direct = true;
+    _reply = true;
+    memcpy(_dm_key, pub_key, PUB_KEY_SIZE);
+    strncpy(_dm_name, name, sizeof(_dm_name) - 1);
+    _dm_name[sizeof(_dm_name) - 1] = 0;
+  }
+
   void reset(uint8_t channel_idx) {
+    _direct = false;
+    _reply = false;
     _channel_idx = channel_idx;
     _text[0] = 0;
     _text_len = 0;
@@ -1474,75 +1256,17 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar: channel name
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    // title: channel name
     ChannelDetails ch;
-    const char* ch_name = "?";
-    char ch_name_buf[17];
-    if (the_mesh.getChannel(_channel_idx, ch)) {
-      strncpy(ch_name_buf, ch.name, 16);
-      ch_name_buf[16] = 0;
-      ch_name = ch_name_buf;
-    }
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    char title[32];
-    snprintf(title, sizeof(title), "Send > %s", ch_name);
-    display.drawTextCentered(display.width() / 2, 1, title);
-    display.setColor(UIColor::primary_txt);
-
-    // Input line with cursor
-    display.setCursor(0, 13);
-    display.print(_text);
-    int cx = display.getTextWidth(_text);
-    if (cx < display.width() - 4) {
-      display.fillRect(cx, 12, 5, 9);  // cursor block inverted
-    }
-
-    // Character counter top-right (does not overlap title bar)
-    char cnt[8];
-    snprintf(cnt, sizeof(cnt), "%d/20", _text_len);
-    int cw = display.getTextWidth(cnt);
-    display.setCursor(display.width() - cw - 1, 1);
-    display.setColor(UIColor::window_bkg);  // inside the inverted title area
-    display.print(cnt);
-    display.setColor(UIColor::primary_txt);
-
-    // keyboard grid - 4 rows from y=24, 10px apart
-    for (uint8_t r = 0; r < 4; r++) {
-      int y = 24 + r * 10;
-      if (y > display.height()) break;
-      const char* row = ROWS[r];
-      uint8_t rlen = ROW_LENS[r];
-      int cell_w = display.width() / rlen;
-
-      for (uint8_t col = 0; col < rlen; col++) {
-        int x = col * cell_w;
-        bool sel = (r == _row && col == _col);
-        char ch_char = row[col];
-
-        if (sel) {
-          display.fillRect(x, y - 1, cell_w - 1, 9);
-          display.setColor(UIColor::window_bkg);
-        } else {
-          display.setColor(UIColor::primary_txt);
-        }
-        display.setCursor(x + 1, y);
-        // show special keys in a readable way
-        if (ch_char == '_')      display.print("_");   // SPACE
-        else if (ch_char == '<') display.print("<");   // BACKSPACE
-        else if (ch_char == '~') display.print("OK");  // SEND
-        else {
-          char s[2] = { ch_char, 0 };
-          display.print(s);
-        }
-        display.setColor(UIColor::primary_txt);
-      }
-    }
-
-    return 100;  // fast refresh for smooth input
+    char name[33] = "?", title[40];
+    if (_direct) snprintf(name, sizeof(name), "%s", _dm_name);
+    else if (the_mesh.getChannel(_channel_idx, ch)) fmDisplayName(name, sizeof(name), ch.name);
+    snprintf(title, sizeof(title), FM_T("To %s"), name);
+    FmArea a = fmSubFrame(c, f, _task, title, nullptr, 0);
+    fmDrawKeyboard(c, f, a, ROWS, 4, _row, _col, _text, 20);
+    return 5000;   // redrawn after every key anyway
   }
 
   bool handleInput(char c) override {
@@ -1584,6 +1308,10 @@ public:
       return true;
     }
     // Back key = cancel, return to ChannelSelectScreen
+    if (c == KEY_BACK && _reply) {
+      _task->returnFromDirect();
+      return true;
+    }
     if (c == KEY_BACK) {
       _task->gotoChannelSelect();
       return true;
@@ -1610,7 +1338,7 @@ class ChannelSelectScreen : public UIScreen {
 
   static const uint8_t MAX_CH = 10;
   uint8_t  _ch_indices[MAX_CH];
-  char     _ch_names[MAX_CH][17];
+  char     _ch_names[MAX_CH][33];
   uint8_t  _ch_count;
   uint8_t  _cursor;
 
@@ -1628,44 +1356,23 @@ public:
       if (!the_mesh.getChannel(i, ch)) continue;
       if (ch.name[0] == 0) continue;
       _ch_indices[_ch_count] = (uint8_t)i;
-      strncpy(_ch_names[_ch_count], ch.name, 16);
-      _ch_names[_ch_count][16] = 0;
+      fmDisplayName(_ch_names[_ch_count], sizeof(_ch_names[_ch_count]), ch.name);
       _ch_count++;
     }
   }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    display.drawTextCentered(display.width() / 2, 1, "Select Channel");
-    display.setColor(UIColor::primary_txt);
-
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    FmArea a = fmSubFrame(c, f, _task, "Select channel", FM_H_CHANSEL, FM_N(FM_H_CHANSEL));
     if (_ch_count == 0) {
-      display.drawTextCentered(display.width() / 2, display.height() / 2 - 4, "No channels");
-      return 2000;
+      fmDrawEmpty(c, f, a, fmIcon16_comment_square, fmIcon8_comment_square, "No channels");
+      return 5000;
     }
-
-    for (uint8_t i = 0; i < _ch_count; i++) {
-      int y = 15 + i * 12;
-      if (y > display.height() - 12) break;
-      bool sel = (i == _cursor);
-      if (sel) {
-        display.fillRect(0, y - 1, display.width(), 11);
-        display.setColor(UIColor::window_bkg);
-      } else {
-        display.setColor(UIColor::primary_txt);
-      }
-      display.setCursor(0, y);
-      display.print(sel ? ">" : " ");
-      display.setCursor(8, y);
-      display.print(_ch_names[i]);
-      display.setColor(UIColor::primary_txt);
-    }
-    return 200;
+    const char* names[MAX_CH];
+    for (uint8_t i = 0; i < _ch_count; i++) names[i] = _ch_names[i];
+    fmDrawChannelSelect(c, f, a, names, _ch_count, _cursor);
+    return 5000;
   }
 
   bool handleInput(char c) override {
@@ -1700,92 +1407,39 @@ public:
 
 #endif  // UI_HAS_JOYSTICK
 
-// ── Outdoor Settings Menu ──────────────────────────────────────────────────
-// Opened by long press on the Tracking page.
-// Short press (KEY_NEXT) = next entry, long press (KEY_ENTER) = execute selection
+// ── Group menu (opened by long press on the Group page) ───────────────────
+// All favourites (list + details), GPS share, Off-Grid, Back.
+// One button: press = next entry, hold = select, 2x = back. Joystick: up/down, OK, Back.
 class OutdoorMenuScreen : public UIScreen {
   UITask*    _task;
   NodePrefs* _node_prefs;
+  mesh::RTCClock* _rtc;
 
-  enum MenuItem { TRACKING = 0, OFFGRID, BACK, COUNT };
+  enum MenuItem { FAVS = 0, TRACKING, BACK, COUNT };   // 2.4: Off-Grid moved to the Radio page
   uint8_t _cursor = 0;
 
-  const char* label(MenuItem item) {
-    switch (item) {
-      case TRACKING: return "GPS-Share";
-      case OFFGRID:  return "Off-Grid";
-      case BACK:     return "Back";
-      default:       return "";
-    }
-  }
-
-  // Returns "[ON ]" / "[OFF]", or "" for BACK
-  const char* badge(MenuItem item) {
-    switch (item) {
-      case TRACKING: return the_mesh.isAutoAdvertEnabled() ? "[ON ]" : "[OFF]";
-      case OFFGRID:  return the_mesh.isOffGridActive()     ? "[ON ]" : "[OFF]";
-      default:       return "";
-    }
-  }
-
 public:
-  OutdoorMenuScreen(UITask* task, NodePrefs* node_prefs)
-    : _task(task), _node_prefs(node_prefs), _cursor(0) {}
+  OutdoorMenuScreen(UITask* task, NodePrefs* node_prefs, mesh::RTCClock* rtc)
+    : _task(task), _node_prefs(node_prefs), _rtc(rtc), _cursor(0) {}
+
+  void resetCursor() { _cursor = 0; }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    display.drawTextCentered(display.width() / 2, 1, "Outdoor Settings");
-    display.setColor(UIColor::primary_txt);
-
-    // Menu entries
-    for (uint8_t i = 0; i < (uint8_t)COUNT; i++) {
-      int y = 15 + i * 14;
-      bool selected = (i == _cursor);
-
-      if (selected) {
-        display.fillRect(0, y - 1, display.width(), 12);
-        display.setColor(UIColor::window_bkg);
-      } else {
-        display.setColor(UIColor::primary_txt);
-      }
-
-      // arrow cursor
-      display.setCursor(0, y);
-      display.print(selected ? ">" : " ");
-
-      // Label
-      display.setCursor(8, y);
-      display.print(label((MenuItem)i));
-
-      // Badge right-aligned
-      const char* b = badge((MenuItem)i);
-      if (b[0]) {
-        int bw = display.getTextWidth(b);
-        display.setCursor(display.width() - bw - 1, y);
-        display.print(b);
-      }
-
-      display.setColor(UIColor::primary_txt);
-    }
-
-    // Footer — only on devices without joystick (joystick operation is self-explanatory)
-#if !UI_HAS_JOYSTICK
-    display.setCursor(0, display.height() - 13);
-    display.print("short=next  long=select");
-#endif
-
-    return 200;  // re-render every 200ms to keep badges current
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    FmMenuItem items[COUNT] = {
+      { "All favourites", &fmIcon16_star, &fmIcon8_star, FM_MENU_COUNT, fmLoadFavs(_rtc->getCurrentTime()), false },
+      { "GPS share", &fmIcon16_fm_marker, &fmIcon8_fm_marker, FM_MENU_TOGGLE, 0, the_mesh.isAutoAdvertEnabled() },
+      { "Back", &fmIcon16_chevron_left, &fmIcon8_chevron_left, FM_MENU_PLAIN, 0, false },
+    };
+    FmArea a = fmSubFrame(c, f, _task, "Group", FM_H_MENU, FM_N(FM_H_MENU));
+    fmDrawMenu(c, f, a, items, COUNT, _cursor);
+    return 5000;
   }
 
   bool handleInput(char c) override {
-    // Short press = next entry
 #if UI_HAS_JOYSTICK
-    // Joystick: up/down navigates, left/right switches pages (not handled here)
+    // Joystick: up/down navigates
     if (c == KEY_PREV) {
       _cursor = (_cursor + COUNT - 1) % COUNT;
       return true;
@@ -1794,41 +1448,30 @@ public:
       _cursor = (_cursor + 1) % COUNT;
       return true;
     }
+    if (c == KEY_LEFT) {
+      _task->gotoHomeScreen();
+      return true;
+    }
 #else
     if (c == KEY_NEXT || c == KEY_RIGHT) {
       _cursor = (_cursor + 1) % COUNT;
       return true;
     }
-    if (c == KEY_PREV || c == KEY_LEFT) {
-      _cursor = (_cursor + COUNT - 1) % COUNT;
+    if (c == KEY_PREV || c == KEY_LEFT) {   // 2x = back
+      _task->gotoHomeScreen();
       return true;
     }
 #endif
-    // Long press = execute selection
-    if (c == KEY_ENTER) {
+    // select (one button: long press via handleLongPress, joystick: OK)
+    if (c == KEY_ENTER || c == KEY_RIGHT) {
       switch ((MenuItem)_cursor) {
-        case TRACKING:
-          if (the_mesh.isAutoAdvertEnabled()) {
-            the_mesh.setGPSAdvertEnabled(false);
-            _task->notify(UIEventType::ack);
-            _task->showAlert("GPS-Share: OFF", 1000);
-          } else {
-            the_mesh.setGPSAdvertEnabled(true);
-            _task->notify(UIEventType::ack);
-            _task->showAlert("GPS-Share: ON", 1000);
-          }
+        case FAVS:
+          if (fmLoadFavs(_rtc->getCurrentTime()) > 0) _task->gotoFavList();
+          else _task->showAlert("No favourites", 1000);
           break;
-        case OFFGRID:
-          the_mesh.toggleOffGrid();
+        case TRACKING:
+          the_mesh.setGPSAdvertEnabled(!the_mesh.isAutoAdvertEnabled());
           _task->notify(UIEventType::ack);
-          if (the_mesh.isOffGridActive()) {
-            // show the region the off-grid frequency was chosen for
-            char alert[24];
-            snprintf(alert, sizeof(alert), "Off-Grid: ON (%s)", offGridRegionLabel(the_mesh.getNodePrefs()->freq));
-            _task->showAlert(alert, 1000);
-          } else {
-            _task->showAlert("Off-Grid: OFF", 1000);
-          }
           break;
         case BACK:
           _task->gotoHomeScreen();
@@ -1847,47 +1490,158 @@ public:
   }
 };
 
+// ── Favourites list and contact details (Group menu → All favourites) ─────
+// Read only: everything the contact list knows. The selection follows the contact (key) when the
+// order changes (distance, last heard).
+class FavListScreen : public UIScreen {
+  UITask* _task;
+  mesh::RTCClock* _rtc;
+  int _sel = 0;
+  bool _info = false;
+  uint8_t _key[4] = { 0, 0, 0, 0 };
+
+  void keepKey() { if (_sel >= 0 && _sel < fm_num_favs) memcpy(_key, fm_fav_store[_sel].key, 4); }
+
+public:
+  FavListScreen(UITask* task, mesh::RTCClock* rtc) : _task(task), _rtc(rtc) {}
+
+  void open() { _sel = 0; _info = false; fmLoadFavs(_rtc->getCurrentTime()); keepKey(); }
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    int n = fmLoadFavs(_rtc->getCurrentTime(), _task);
+    for (int i = 0; i < n; i++) if (memcmp(fm_fav_store[i].key, _key, 4) == 0) { _sel = i; break; }
+    if (_sel >= n) _sel = n > 0 ? n - 1 : 0;
+    if (n == 0) {
+      FmArea a = fmSubFrame(c, f, _task, "Favourites", nullptr, 0);
+      fmDrawEmpty(c, f, a, fmIcon16_star, fmIcon8_star, "No favourites yet");
+    } else if (!_info) {
+      FmArea a = fmSubFrame(c, f, _task, "Favourites", FM_H_FAVLIST, FM_N(FM_H_FAVLIST));
+      fmDrawFavList(c, f, a, fm_favs, n, _sel, fm_favs_fix);
+    } else {
+      FmArea a = fmSubFrame(c, f, _task, fm_favs[_sel].name, FM_H_FAVINFO, FM_N(FM_H_FAVINFO));
+      fmDrawFavInfo(c, f, a, fm_favs[_sel], fm_favs_fix);
+    }
+    return 5000;
+  }
+
+  bool handleInput(char c) override {
+    int n = fm_num_favs;
+#if UI_HAS_JOYSTICK
+    if (c == KEY_NEXT && n > 0) { _sel = (_sel + 1) % n; keepKey(); return true; }
+    if (c == KEY_PREV && n > 0) { _sel = (_sel + n - 1) % n; keepKey(); return true; }
+    if ((c == KEY_ENTER || c == KEY_RIGHT) && !_info && n > 0) { _info = true; return true; }
+    if (c == KEY_ENTER && _info && _sel < n) {   // OK = write a direct message
+      _task->gotoComposeDirect(fm_fav_store[_sel].key, fm_favs[_sel].name, this);
+      return true;
+    }
+    if (c == KEY_BACK || c == KEY_LEFT || c == KEY_SELECT) {
+      if (_info) _info = false; else _task->gotoGroupMenu();
+      return true;
+    }
+#else
+    if ((c == KEY_NEXT || c == KEY_RIGHT) && n > 0) { _sel = (_sel + 1) % n; keepKey(); return true; }
+    if (c == KEY_PREV || c == KEY_LEFT) {   // 2x = back
+      if (_info) _info = false; else _task->gotoGroupMenu();
+      return true;
+    }
+    if (c == KEY_ENTER && !_info && n > 0) { _info = true; return true; }   // hold = details
+    if (c == KEY_ENTER && _info && _sel < n) {                              // hold = quick reply
+      _task->gotoQuickReply(fm_fav_store[_sel].key, fm_favs[_sel].name, this);
+      return true;
+    }
+#endif
+    return false;
+  }
+};
+
+// ── Quick replies (one-button boards: Group → All favourites → details → HOLD) ─
+// Fixed texts in the language set in the Messages menu; press = next, hold = send, 2x = back.
+class QuickReplyScreen : public UIScreen {
+  UITask* _task;
+  NodePrefs* _node_prefs;
+  uint8_t _key[PUB_KEY_SIZE];
+  char _name[33];
+  int _sel = 0;
+  int _channel = -1;   // >= 0: answer goes to this channel instead of a direct message
+
+public:
+  QuickReplyScreen(UITask* task, NodePrefs* prefs) : _task(task), _node_prefs(prefs) { _name[0] = 0; }
+
+  void openChannel(uint8_t channel_idx, const char* name) {
+    open(_key, name);
+    _channel = channel_idx;
+  }
+
+  void open(const uint8_t* pub_key, const char* name) {
+    _channel = -1;
+    if (pub_key != _key) memcpy(_key, pub_key, PUB_KEY_SIZE);
+    strncpy(_name, name, sizeof(_name) - 1);
+    _name[sizeof(_name) - 1] = 0;
+    _sel = 0;
+  }
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    char title[40];
+    snprintf(title, sizeof(title), FM_T("To %s"), _name);
+    FmMenuItem items[FM_QUICK_REPLY_COUNT];
+    for (int i = 0; i < FM_QUICK_REPLY_COUNT; i++)
+      items[i] = { fmQuickReply(_node_prefs->quick_reply_lang, i), &fmIcon16_comment_square, &fmIcon8_comment_square, FM_MENU_PLAIN, 0, false, nullptr };
+#if UI_HAS_JOYSTICK
+    FmArea a = fmSubFrame(c, f, _task, title, FM_H_MENU, FM_N(FM_H_MENU));
+#else
+    FmArea a = fmSubFrame(c, f, _task, title, FM_H_REPLY, FM_N(FM_H_REPLY));
+#endif
+    fmDrawMenu(c, f, a, items, FM_QUICK_REPLY_COUNT, _sel);
+    return 5000;
+  }
+
+  bool handleInput(char c) override {
+    if (c == KEY_NEXT || c == KEY_RIGHT) { _sel = (_sel + 1) % FM_QUICK_REPLY_COUNT; return true; }
+#if UI_HAS_JOYSTICK
+    if (c == KEY_PREV) { _sel = (_sel + FM_QUICK_REPLY_COUNT - 1) % FM_QUICK_REPLY_COUNT; return true; }
+    if (c == KEY_BACK || c == KEY_LEFT) { _task->returnFromDirect(); return true; }
+#else
+    if (c == KEY_PREV || c == KEY_LEFT) { _task->returnFromDirect(); return true; }   // 2x = back
+#endif
+    if (c == KEY_ENTER) {   // hold (one button) / OK (joystick) = send
+      const char* text = fmQuickReply(_node_prefs->quick_reply_lang, _sel);
+      if (_channel >= 0) {   // channel: sent once, like a channel message from the keyboard
+        if (the_mesh.sendChannelMessage((uint8_t)_channel, text)) { _task->notify(UIEventType::ack); _task->showAlert("Sent!", 1500); }
+        else _task->showAlert("Send failed!", 2000);
+      } else if (_task->startDirectMessage(_key, text)) _task->notify(UIEventType::ack);
+      else _task->showAlert("Still sending", 1500);
+      _task->returnFromDirect();
+      return true;
+    }
+    return false;
+  }
+};
+
 // ── SOS Alert Screen ──────────────────────────────────────────────────────
 // Displayed when a !SOS message is received.
 // Buzzer loops continuously until acknowledged by long press.
 class SOSAlertScreen : public UIScreen {
   UITask*    _task;
   NodePrefs* _node_prefs;
-  char _from[32];
-  char _text[80];
-  char _node_name[32];  // node name extracted from text
+  FmSosInfo  _sos;
+  char _node_name[33];  // display name of the sender
 
 public:
   SOSAlertScreen(UITask* task, NodePrefs* node_prefs)
     : _task(task), _node_prefs(node_prefs) {
-    _from[0] = 0;
-    _text[0] = 0;
+    memset(&_sos, 0, sizeof(_sos));
     _node_name[0] = 0;
   }
 
+  // text format: "NodeName: !SOS 48.7123,9.0012 bat64%" (sendSOS())
   void setAlert(const char* from, const char* text) {
-    strncpy(_from, from, sizeof(_from) - 1);
-    _from[sizeof(_from) - 1] = 0;
-    strncpy(_text, text, sizeof(_text) - 1);
-    _text[sizeof(_text) - 1] = 0;
-
-    // extract node name from text — format: "NodeName: !SOS ..."
-    // Everything before the first ':' is the node name
-    _node_name[0] = 0;
-    const char* colon = strchr(text, ':');
-    if (colon && colon > text) {
-      int len = colon - text;
-      if (len > 31) len = 31;
-      strncpy(_node_name, text, len);
-      _node_name[len] = 0;
-      // trim trailing spaces
-      for (int i = len - 1; i >= 0 && _node_name[i] == ' '; i--)
-        _node_name[i] = 0;
-    } else {
-      // Fallback: channel_name (#sos) if no ':' found
-      strncpy(_node_name, from, sizeof(_node_name) - 1);
-      _node_name[sizeof(_node_name) - 1] = 0;
-    }
+    fmParseSosText(text, _sos);
+    // fallback: channel name (#sos) if the text has no sender name
+    fmDisplayName(_node_name, sizeof(_node_name), _sos.name[0] ? _sos.name : from);
   }
 
   void poll() override {
@@ -1899,38 +1653,23 @@ public:
   }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar inverted
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    display.drawTextCentered(display.width() / 2, 1, "!! SOS ALARM !!");
-    display.setColor(UIColor::primary_txt);
-
-    if (display.height() >= 128) {
-      // Large display: large icon (48×48), node name size 2 (fallback size 1 for 15+ characters)
-      display.drawXbm((display.width() - 48) / 2, 16, advert_icon_large, 48, 48);
-
-      display.setTextSize(strlen(_node_name) >= 15 ? 1 : 2);
-      display.setColor(UIColor::primary_txt);
-      display.drawTextCentered(display.width() / 2, 72, _node_name);
-      display.setTextSize(1);
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    // where: distance only with our own fresh fix, otherwise the received coordinates
+    char where[40];
+    bool big = false;
+    GpsCycle& gps = the_mesh.gpsCycle();
+    if (!_sos.hasPos) {
+      snprintf(where, sizeof(where), "%s", FM_T("no position"));
+    } else if (gps.hasFreshFix()) {
+      float d = calcDistance(gps.latitude() / 1000000.0, gps.longitude() / 1000000.0, _sos.lat, _sos.lon);
+      fmDistance(where, sizeof(where), d < 0 ? 0 : (uint32_t)d);
+      big = true;
     } else {
-      // small display: compact layout
-      display.drawXbm((display.width() - 32) / 2, 13, advert_icon, 32, 32);
-
-      display.setCursor(0, 47);
-      display.setTextSize(1);
-      display.setColor(UIColor::primary_txt);
-      display.print(_node_name);  // node name instead of channel name
+      snprintf(where, sizeof(where), "%.4f, %.4f", _sos.lat, _sos.lon);
     }
-
-    // Hint at the bottom — relative on all displays
-    display.setColor(UIColor::primary_txt);
-    display.drawTextCentered(display.width() / 2, display.height() - 13, "long press = OK");
-
-    return 500;
+    fmDrawSosAlarm(c, f, _node_name, where, _sos.batt, big, FM_IN == FM_INPUT_JOYSTICK);
+    return 2000;
   }
 
   bool handleInput(char c) override {
@@ -1959,48 +1698,12 @@ public:
   void resetState() { _confirm = false; }
 
   int render(DisplayDriver& display) override {
-    display.setTextSize(1);
-
-    // title bar
-    display.setColor(UIColor::primary_txt);
-    display.fillRect(0, 0, display.width(), 11);
-    display.setColor(UIColor::window_bkg);
-    display.drawTextCentered(display.width() / 2, 1, "SEND SOS");
-    display.setColor(UIColor::primary_txt);
-
-    // Icon: vertically centred in the space between title and hint line
-    // Large display: 48×48, small display: 32×32
-    bool large_display = display.height() >= 128;
-    int icon_size = large_display ? 48 : 32;
-    int icon_y = display.height() / 2 - icon_size / 2;
-
-    if (!_confirm) {
-      // State 1: idle
-      if (large_display)
-        display.drawXbm((display.width() - 48) / 2, icon_y, advert_icon_large, 48, 48);
-      else
-        display.drawXbm((display.width() - 32) / 2, icon_y, advert_icon, 32, 32);
-#if UI_HAS_JOYSTICK
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "longpress: SEND");
-#else
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "longpress: SEND");
-#endif
-    } else {
-      // State 2: confirmation
-      if (large_display)
-        display.drawXbm((display.width() - 48) / 2, icon_y, advert_icon_large, 48, 48);
-      else
-        display.drawXbm((display.width() - 32) / 2, icon_y, advert_icon, 32, 32);
-      display.setTextSize(1);
-      display.drawTextCentered(display.width() / 2, display.height() - 24, "SURE?");
-#if UI_HAS_JOYSTICK
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "longpress: SEND");
-#else
-      display.drawTextCentered(display.width() / 2, display.height() - 13, "long:ok  short:cancel");
-#endif
-    }
-
-    return 500;
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    FmArea a = _confirm ? fmSubFrame(c, f, _task, "Send SOS 2/2", FM_H_SOS2, FM_N(FM_H_SOS2))
+                        : fmSubFrame(c, f, _task, "Send SOS 1/2", FM_H_SOS1, FM_N(FM_H_SOS1));
+    fmDrawSosSend(c, f, a, _confirm, the_mesh.gpsCycle().hasFreshFix());
+    return 5000;
   }
 
   bool handleInput(char c) override {
@@ -2045,10 +1748,15 @@ public:
   }
 };
 
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
+  (void)mesh; (void)ble_pin; (void)ver; (void)build_date;   // FieldMesh UI uses the_mesh / FieldMeshVersion.h
   _display = display;
   _sensors = sensors;
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _interfaceManager = serial;
+  the_mesh.setFieldMeshUi(this);   // FieldMesh: onClockAdjusted
+  _node_prefs = node_prefs;
+  _auto_off = millis() + autoOffMs();
 
 #if defined(PIN_USER_BTN)
   user_btn.begin();
@@ -2056,16 +1764,19 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #if defined(PIN_USER_BTN_ANA)
   analog_btn.begin();
 #endif
+#if defined(BACKLIGHT_BTN)
+  backlight_btn.begin();
+#endif
 
-  _node_prefs = node_prefs;
 
   if (_display != NULL) {
-    _display->turnOn();
+    _display->turnOn(_node_prefs->ui_max_partial);
   }
 
 #ifdef PIN_BUZZER
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
+  _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
   buzzer.startup();   // upstream startup tune (respects buzzer_quiet)
 #endif
 
@@ -2096,9 +1807,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   splash = new SplashScreen(this);
   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
   msg_history = new MsgHistoryScreen(this, &rtc_clock);
-  msg_filter  = new MsgFilterScreen(this, msg_history);
+  msg_filter  = new MsgFilterScreen(this, msg_history, node_prefs);
   fav_preview = new FavPreviewScreen(this, &rtc_clock);
-  outdoor_menu = new OutdoorMenuScreen(this, node_prefs);
+  outdoor_menu = new OutdoorMenuScreen(this, node_prefs, &rtc_clock);
+  fav_list     = new FavListScreen(this, &rtc_clock);
+  quick_reply  = new QuickReplyScreen(this, node_prefs);
   sos_alert = new SOSAlertScreen(this, node_prefs);
   sos_send  = new SOSSendScreen(this, node_prefs);
 #if UI_HAS_JOYSTICK
@@ -2107,6 +1820,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   channel_select = new ChannelSelectScreen(this, NULL);  // set the compose reference below
   msg_compose    = new MsgComposeScreen(this, channel_select);
   ((ChannelSelectScreen*)channel_select)->setCompose(msg_compose);
+#endif
+#if FM_UI_TESTPATTERN
+  splash = new FmTestPatternScreen(this);   // FieldMesh 2.4: frame buffer check instead of the boot screen
 #endif
   setCurrScreen(splash);
 }
@@ -2161,7 +1877,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
   // we only want to show text messages on display, not cli data (incl. TXT_TYPE_CLI_COMMAND)
   if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
 
   // newMsg() only when app is NOT connected.
   // When connected, messages are handled on the phone — do not add to display history.
@@ -2170,7 +1886,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
     bool is_fav = (from.flags & 0x01) != 0;
     // always tag direct messages as [DM] - addMessage()/setMessage() only recognise
     // direct-routed DMs (path_len 0xFF), flood-routed DMs would be shown as [CH]
-    newMsg(path_len, from.name, text, _msgcount, is_fav, "[DM]");
+    newMsg(path_len, from.name, text, _msgcount, is_fav, "[DM]", from.id.pub_key);
     notify(UIEventType::contactMessage);
   } else {
     // App is connected: update active node counter only (no display history)
@@ -2179,7 +1895,7 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
 }
 
 void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_details, const char* text) {
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   const char* channel_name = channel_details.name;
 
   if (!hasConnection()) {
@@ -2261,7 +1977,8 @@ void UITask::msgRead(int msgcount) {
   }
 }
 
-void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite, const char* channel_name) {
+void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, int msgcount, bool is_favorite, const char* channel_name,
+                    const uint8_t* sender_key) {
   _msgcount = msgcount;
 
   // do not interrupt SOS alarm with normal messages
@@ -2270,7 +1987,9 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // store the message in the history.
   // addMessage() calls setUnreadCount(num_total) — _num_unread is set there.
   // newMsg() is only called while the app is NOT connected.
-  ((MsgHistoryScreen*) msg_history)->addMessage(path_len, from_name, text, is_favorite, channel_name);
+  // 2.4: replies go back where the message came from (channel, or direct message to the sender)
+  int ch_idx = sender_key ? -1 : fmChannelIndexByName(channel_name);
+  ((MsgHistoryScreen*) msg_history)->addMessage(path_len, from_name, text, is_favorite, channel_name, sender_key, ch_idx);
 
   // Update online node cache — from_name is always the node name at this point
   // (channel messages: MyMesh resolves the sender name before calling newMsg)
@@ -2291,7 +2010,7 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // Dismissing deletes nothing - the message stays in the history.
   // Exception: if history or filter screen is already active → show alert only, no popup switch.
   if (is_favorite) {
-    ((FavPreviewScreen*) fav_preview)->setMessage(path_len, from_name, text, channel_name);
+    ((FavPreviewScreen*) fav_preview)->setMessage(path_len, from_name, text, channel_name, sender_key, ch_idx);
     if (curr != msg_history && curr != msg_filter) {
       setCurrScreen(fav_preview);
     } else {
@@ -2305,17 +2024,45 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   // display refresh logic
   if (_display != NULL) {
     if (!_display->isOn() && !hasConnection()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
     if (_display->isOn()) {
-      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _auto_off = millis() + autoOffMs();
       _next_refresh = 100;
+      if (_node_prefs->ui_backlight_on_msgs) {
+        _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+      }
     }
   }
 }
+
+#if UI_HAS_JOYSTICK
+// joystick locked: ignore it, except a press just after Back double click (unlock) - upstream v1.19
+int UITask::handleLocked(int ev, char key) {
+  if (ev == BUTTON_EVENT_NONE) return ev;
+  if (ev == BUTTON_EVENT_LONG_PRESS && millis() - ui_started_at < 8000) return ev;  // keep CLI rescue
+  if (_display != NULL && _display->isOn()) {   // if the screen is off, leave it off
+    if (key == KEY_ENTER && ev == BUTTON_EVENT_CLICK && millis() < _unlock_until) {
+      lockButtons(false);
+    } else {
+      checkDisplayOn(0);
+      showAlert(FM_T("Locked: Back x2"), 1200);
+    }
+  }
+  return BUTTON_EVENT_NONE;
+}
+
+// not saved: a restart always unlocks (as upstream)
+void UITask::lockButtons(bool lock) {
+  _buttons_locked = lock;
+  _unlock_until = 0;
+  checkDisplayOn(0);
+  showAlert(lock ? FM_T("Keys locked") : FM_T("Unlocked"), 800);
+}
+#endif
 
 void UITask::updateOnlineNode(const char* name, uint32_t timestamp) {
   if (!name || name[0] == 0) return;
@@ -2458,34 +2205,50 @@ void UITask::loop() {
   char c = 0;
 #if UI_HAS_JOYSTICK
   int ev = user_btn.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_ENTER);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_ENTER);       // short = confirm selection (in menus)
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_ENTER);      // long = context action (open menu, SOS etc.)
   }
   ev = joystick_up.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_PREV);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_PREV);        // up = previous entry in menu
   }
   ev = joystick_down.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_NEXT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_NEXT);        // down = next entry in menu
   }
   ev = joystick_left.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_LEFT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_LEFT);        // left = previous page
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_LEFT);
   }
   ev = joystick_right.check();
+  if (_buttons_locked) ev = handleLocked(ev, KEY_RIGHT);
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_RIGHT);       // right = next page
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_RIGHT);
   }
   ev = back_btn.check();
-  if (ev == BUTTON_EVENT_CLICK) {
+  if (_buttons_locked && ev != BUTTON_EVENT_NONE
+      && ev != BUTTON_EVENT_TRIPLE_CLICK) {   // buzzer toggle still works while locked
+    checkDisplayOn(0);
+    if (ev == BUTTON_EVENT_DOUBLE_CLICK) {    // unlock needs a joystick press within 3 s
+      _unlock_until = millis() + 3000;
+      showAlert(FM_T("Now press joystick"), 3000);
+    } else {
+      showAlert(FM_T("Locked: Back x2"), 1200);
+    }
+  } else if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_BACK);       // single press = back navigation
+  } else if (ev == BUTTON_EVENT_DOUBLE_CLICK) {
+    lockButtons(true);                  // 2x = lock the joystick (pocket), as upstream
   } else if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
     c = handleTripleClick(KEY_SELECT);  // 3x = buzzer toggle
   }
@@ -2540,14 +2303,43 @@ void UITask::loop() {
   }
 #endif
 #if defined(BACKLIGHT_BTN)
+  // backlight button as upstream (v1.19): wakes the screen, light stays on for ui.backlight_delay,
+  // double click = full e-ink refresh (clears ghosting), triple click = screen off
   if (millis() > next_backlight_btn_check) {
-    bool touch_state = digitalRead(PIN_BUTTON2);
-#if defined(DISP_BACKLIGHT)
-    digitalWrite(DISP_BACKLIGHT, !touch_state);
-#elif defined(EXP_PIN_BACKLIGHT)
-    expander.digitalWrite(EXP_PIN_BACKLIGHT, !touch_state);
-#endif
-    next_backlight_btn_check = millis() + 300;
+    if (backlight_btn.isPressed()) {
+      if (_display != NULL && !_display->isOn()) {
+        _display->turnOn(_node_prefs->ui_max_partial);
+        _next_refresh = 0;
+      }
+      _auto_off = millis() + autoOffMs();
+      _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+    }
+    next_backlight_btn_check = millis() + 100;
+  }
+  int bev = backlight_btn.check();
+  if (_display != NULL && bev == BUTTON_EVENT_DOUBLE_CLICK) {
+    _display->forceFullRefresh();
+    _next_refresh = 0;
+  } else if (_display != NULL && bev == BUTTON_EVENT_TRIPLE_CLICK) {
+    _display->turnOff(true);
+    _backlight_off = 0;
+  }
+  {
+    bool backlight_state;
+    if (_node_prefs->ui_backlight_delay == -1) {
+      backlight_state = true;                       // always on
+    } else if (_node_prefs->ui_backlight_delay < -1) {
+      backlight_state = false;                      // always off
+    } else if (_node_prefs->ui_backlight_delay == 0) {
+      backlight_state = backlight_btn.isPressed();  // only while pressed
+    } else {
+      backlight_state = (millis() < _backlight_off);
+    }
+  #if defined(DISP_BACKLIGHT)
+    digitalWrite(DISP_BACKLIGHT, backlight_state);
+  #elif defined(EXP_PIN_BACKLIGHT)
+    expander.digitalWrite(EXP_PIN_BACKLIGHT, backlight_state);
+  #endif
   }
 #endif
 
@@ -2576,14 +2368,24 @@ void UITask::loop() {
 
   if (c != 0 && curr) {
     curr->handleInput(c);
-    _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
+    _auto_off = millis() + autoOffMs();   // extend auto-off timer
+    if (_node_prefs->ui_backlight_on_keys) {
+      _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+    }
     _next_refresh = 100;  // trigger refresh
   }
 
   userLedHandler();
+  dmLoop();   // FieldMesh 2.4: retries of a direct message written on the device
 
 #ifdef PIN_BUZZER
-  if (buzzer.isPlaying())  buzzer.loop();
+  if (buzzer.isPlaying()) {
+    buzzer.loop();
+  } else if (_node_prefs->buzzer_quiet != _buzzer_quiet_pref) {
+    // "set buzzer on|off" (companion CLI) changed the setting: follow it without a reboot
+    _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
+    buzzer.quiet(_buzzer_quiet_pref);
+  }
 #endif
 
   if (curr) curr->poll();
@@ -2603,8 +2405,20 @@ void UITask::loop() {
   if (_display != NULL && _display->isOn()) {
     if (millis() >= _next_refresh && curr) {
       _display->startFrame();
+      fm_drawn = false;
       int delay_millis = curr->render(*_display);
-      if (millis() < _alert_expiry) {  // render alert popup
+      if (fm_drawn) {
+        // FieldMesh 2.4: the screen drew into the frame buffer - add the toast, then one blit
+        FmCanvas fc(fm_buf, fm_w, fm_h);
+        if (millis() < _alert_expiry) {
+          fmDrawToast(fc, fmFonts(fm_h >= 128), _alert);
+          _next_refresh = _alert_expiry;   // will need refresh when alert is dismissed
+        } else {
+          _next_refresh = millis() + delay_millis;
+        }
+        _display->setColor(UIColor::primary_txt);
+        _display->fmBlit(fm_buf, fm_w, fm_h);
+      } else if (millis() < _alert_expiry) {  // render alert popup
         _display->setTextSize(1);
         int y = _display->height() / 3;
         int p = _display->height() / 32;
@@ -2619,20 +2433,22 @@ void UITask::loop() {
       }
       _display->endFrame();
     }
-#if AUTO_OFF_MILLIS > 0
+    if (_node_prefs->ui_auto_off_delay > 0) {
 #ifdef KEEP_DISPLAY_ON_USB
     // Opt-in: refresh the auto-off deadline while externally powered, so the
     // timer counts from the moment external power is removed. Off by default
     // because OLED panels burn in quickly; only enable for LCD targets or
     // where the display is replaceable.
     if (board.isExternalPowered()) {
-      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _auto_off = millis() + autoOffMs();
     }
 #endif
     if (millis() > _auto_off) {
-      _display->turnOff();
+      // e-ink: blank instead of the sleep symbol if set, but keep a shown message if wanted
+      bool msg_shown = (curr == msg_history || curr == fav_preview);
+      _display->turnOff(_node_prefs->ui_auto_off_blank && !(_node_prefs->ui_auto_off_keep_msgs && msg_shown));
     }
-#endif
+    }
   }
 
 #ifdef PIN_VIBRATION
@@ -2669,6 +2485,118 @@ void UITask::loop() {
 #endif
 }
 
+void UITask::gotoQuickReply(const uint8_t* pub_key, const char* name, UIScreen* back) {
+  _dm_return = back;
+  ((QuickReplyScreen*)quick_reply)->open(pub_key, name);
+  setCurrScreen(quick_reply);
+}
+
+#if UI_HAS_JOYSTICK
+void UITask::gotoComposeDirect(const uint8_t* pub_key, const char* name, UIScreen* back) {
+  _dm_return = back;
+  ((MsgComposeScreen*)msg_compose)->resetDirect(pub_key, name);
+  setCurrScreen(msg_compose);
+}
+#endif
+
+bool UITask::replyTo(const uint8_t* key_prefix, const char* name, UIScreen* back) {
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(key_prefix, FM_KEY_PREFIX);
+  if (ci == NULL) { showAlert("Contact not found", 1500); return false; }
+  char shown[33];
+  fmDisplayName(shown, sizeof(shown), name, ci->id.pub_key);
+#if UI_HAS_JOYSTICK
+  gotoComposeDirect(ci->id.pub_key, shown, back);
+#else
+  gotoQuickReply(ci->id.pub_key, shown, back);
+#endif
+  return true;
+}
+
+bool UITask::replyToChannel(uint8_t channel_idx, UIScreen* back) {
+  ChannelDetails ch;
+  if (!the_mesh.getChannel(channel_idx, ch)) { showAlert("Channel not found", 1500); return false; }
+  char shown[33];
+  fmDisplayName(shown, sizeof(shown), ch.name);
+  _dm_return = back;
+#if UI_HAS_JOYSTICK
+  ((MsgComposeScreen*)msg_compose)->resetChannelReply(channel_idx);
+  setCurrScreen(msg_compose);
+#else
+  ((QuickReplyScreen*)quick_reply)->openChannel(channel_idx, shown);
+  setCurrScreen(quick_reply);
+#endif
+  return true;
+}
+
+void UITask::toggleOffGrid() {
+  the_mesh.toggleOffGrid();
+  notify(UIEventType::ack);
+  if (the_mesh.isOffGridActive()) {
+    // show the region the off-grid frequency was chosen for
+    char alert[24];
+    snprintf(alert, sizeof(alert), FM_T("Off-Grid on (%s)"), offGridRegionLabel(the_mesh.getNodePrefs()->freq));
+    showAlert(alert, 1500);
+  } else {
+    showAlert("Off-Grid off", 1500);
+  }
+}
+
+// ── Direct messages written on the device (2.4) ───────────────────────────
+// One at a time, retried exactly like the MeshCore app (DmRetry.h).
+bool UITask::startDirectMessage(const uint8_t* pub_key, const char* text) {
+  if (_dm.busy() || text == NULL || text[0] == 0) return false;
+  memcpy(_dm_key, pub_key, sizeof(_dm_key));
+  strncpy(_dm_text, text, sizeof(_dm_text) - 1);
+  _dm_text[sizeof(_dm_text) - 1] = 0;
+  ContactInfo* ci = the_mesh.lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
+  if (ci == NULL) return false;
+  _dm.timestamp = rtc_clock.getCurrentTimeUnique();   // the same for every attempt
+  _dm.start(ci->out_path_len != OUT_PATH_UNKNOWN, millis());
+  dmLoop();   // first attempt right away
+  return true;
+}
+
+void UITask::dmLoop() {
+  if (!_dm.busy()) return;
+  unsigned long now = millis();
+  FmDmRetry::Action a = _dm.poll(now);
+  if (a == FmDmRetry::SEND || a == FmDmRetry::RESET_PATH_AND_SEND) {
+    uint32_t ack = 0, timeout = 0;
+    bool flood = false;
+    if (the_mesh.sendDirectMessageAttempt(_dm_key, _dm.timestamp, _dm.nextAttempt(), _dm_text,
+                                          a == FmDmRetry::RESET_PATH_AND_SEND, ack, timeout, flood)) {
+      _dm.sent(ack, timeout, flood, the_mesh.isOffGridActive(), now);
+    } else {
+      _dm.sendFailed(now);
+    }
+    if (_display != NULL && _display->isOn()) _next_refresh = 100;   // show "sending 2/5"
+  } else if (a == FmDmRetry::FAILED_NOW) {
+    showAlert("Not delivered", 2500);
+    refreshDisplay();
+  }
+}
+
+void UITask::onACKRecv(uint32_t ack_crc) {
+  if (_dm.onAck(ack_crc)) {
+    notify(UIEventType::ack);
+    showAlert("Delivered", 1500);
+    refreshDisplay();
+  }
+}
+
+const char* UITask::directMessageState(const uint8_t* pub_key, char* buf, size_t sz) const {
+  if (_dm.state == FmDmRetry::IDLE || memcmp(pub_key, _dm_key, sizeof(_dm_key)) != 0) return nullptr;
+  if (_dm.state == FmDmRetry::SENDING)
+    snprintf(buf, sz, FM_T("sending %d/%d%s"), _dm.attempts, _dm.total, _dm.lastFlood ? FM_T(" (flood)") : "");
+  else snprintf(buf, sz, "%s", _dm.state == FmDmRetry::DELIVERED ? FM_T("delivered") : FM_T("failed"));
+  return buf;
+}
+
+void UITask::gotoFavList() {
+  ((FavListScreen*)fav_list)->open();
+  setCurrScreen(fav_list);
+}
+
 #if UI_HAS_JOYSTICK
 // load channels and switch to ChannelSelectScreen.
 // Implemented here (not inline in .h) because ChannelSelectScreen is not known in the header.
@@ -2681,12 +2609,12 @@ void UITask::gotoChannelSelect() {
 void UITask::refreshDisplay() {
   if (_display != NULL) {
     if (!_display->isOn()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
-    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _auto_off = millis() + autoOffMs();
     _next_refresh = 100;
   }
 }
@@ -2702,37 +2630,42 @@ bool UITask::isOnRecentOrTrackingPage() const {
 char UITask::checkDisplayOn(char c) {
   if (_display != NULL) {
     if (!_display->isOn()) {
-      _display->turnOn();
+      _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
       c = 0;
     }
-    _auto_off = millis() + AUTO_OFF_MILLIS;   // extend auto-off timer
+    _auto_off = millis() + autoOffMs();   // extend auto-off timer
     _next_refresh = 0;  // trigger refresh
   }
   return c;
 }
 
 char UITask::handleLongPress(char c) {
+  // 2.4: screens re-render only every few seconds now - redraw right after a long press action
+  _next_refresh = 0;
+  _auto_off = millis() + autoOffMs();
   if (millis() - ui_started_at < 8000) {   // long press in first 8 seconds since startup -> CLI/rescue
     the_mesh.enterCLIRescue();
     c = 0;   // consume event
-  } else if (curr == outdoor_menu) {
-    // Long press in menu = execute selection
+#if UI_HAS_JOYSTICK
+  } else if (curr == msg_compose) {
+    // long press OK on the keyboard = send (KEY_SELECT, a short press types the character)
+    curr->handleInput(KEY_SELECT);
+    c = 0;
+#endif
+  } else if (curr == outdoor_menu || curr == fav_list || curr == quick_reply) {
+    // Long press in menu / favourites list = execute selection
     curr->handleInput(KEY_ENTER);
     c = 0;
   } else if (curr == msg_filter) {
     // long press in MsgFilter = execute selection (M1: no joystick)
     curr->handleInput(KEY_ENTER);
     c = 0;
-  } else if (curr == msg_history) {
-    // long press in history = delete all messages
-    // KEY_SELECT = explicitly "long" - a short press (KEY_ENTER) does nothing in the history
-    curr->handleInput(KEY_SELECT);
-    c = 0;
-  } else if (curr == fav_preview) {
-    // long press in the favourite popup does nothing on purpose
+  } else if (curr == msg_history || curr == fav_preview) {
+    // 2.4: long press on a favourite's message = reply (delete all is in the Messages menu)
+    curr->handleInput(KEY_ENTER);
     c = 0;
   } else if (curr == sos_alert) {
     // Long press on SOS alarm = acknowledge
@@ -2749,7 +2682,8 @@ char UITask::handleLongPress(char c) {
     _next_refresh = 0;  // refresh right away
     c = 0;
   } else if (curr == home && ((HomeScreen*)home)->isOnTrackingPage()) {
-    // Long press on Tracking page = open outdoor menu
+    // Long press on the Group page = open the Group menu
+    ((OutdoorMenuScreen*)outdoor_menu)->resetCursor();
     setCurrScreen(outdoor_menu);
     c = 0;
   } else if (curr == home && ((HomeScreen*)home)->isOnRecentPage()) {
@@ -2759,6 +2693,10 @@ char UITask::handleLongPress(char c) {
     notify(UIEventType::ack);
     showAlert("Advert sent!", 1500);
     _next_refresh = 0;  // refresh right away so the alert shows at once
+    c = 0;
+  } else if (curr == home && ((HomeScreen*)home)->isOnRadioPage()) {
+    // 2.4: long press on the Radio page = Off-Grid on/off (was in the Group menu)
+    toggleOffGrid();
     c = 0;
   } else if (curr == home && ((HomeScreen*)home)->isOnSOSPage()) {
     // long press on SOS page = open SOS send screen
@@ -2842,12 +2780,12 @@ void UITask::triggerSOS(const char* from, const char* text) {
 
   // Turn on display — always, even when phone is connected
   if (_display != NULL && !_display->isOn()) {
-    _display->turnOn();
+    _display->turnOn(_node_prefs->ui_max_partial);
 #ifdef DISP_BACKLIGHT
     digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
   }
-  _auto_off = millis() + AUTO_OFF_MILLIS;
+  _auto_off = millis() + autoOffMs();
 
   // Enable buzzer (overrides quiet mode — SOS is an emergency)
 #ifdef PIN_BUZZER

@@ -70,9 +70,12 @@ static const uint8_t meshcore_logo [] PROGMEM = {
     0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfc, 0x3c, 0x0e, 0x1f, 0xf8, 0xff, 0xf8, 0x70, 0x3c, 0x7f, 0xf8, 
 };
 
-void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs) {
+void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
+                   BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
+  (void)mesh; (void)ble_pin; (void)ver; (void)build_date;   // FieldMesh UI uses the_mesh / FieldMeshVersion.h
   _display = display;
   _sensors = sensors;
+  _interfaceManager = serial;
   _auto_off = millis() + AUTO_OFF_MILLIS;
   clearMsgPreview();
   _node_prefs = node_prefs;
@@ -94,6 +97,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #ifdef PIN_BUZZER
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
+  _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
   buzzer.startup();
 #endif
 
@@ -179,11 +183,11 @@ void UITask::onMessageRecv(mesh::Packet *pkt, const ContactInfo &from, uint8_t t
   // we only want to show text messages on display, not cli data
   if (!(txt_type == TXT_TYPE_PLAIN || txt_type == TXT_TYPE_SIGNED_PLAIN)) return;
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   if (path_len == 0xFF) {
-    sprintf(_origin, "(F) %s", from.name);
+    snprintf(_origin, sizeof(_origin), "(F) %s", from.name);
   } else {
-    sprintf(_origin, "(%d) %s", (uint32_t) path_len, from.name);
+    snprintf(_origin, sizeof(_origin), "(%d) %s", (uint32_t) path_len, from.name);
   }
   StrHelper::strncpy(_msg, text, sizeof(_msg));
 
@@ -210,11 +214,11 @@ void UITask::onChannelMessageRecv(mesh::Packet *pkt, ChannelDetails& channel_det
     return;
   }
 
-  uint8_t path_len = pkt->isRouteFlood() ? pkt->path_len : 0xFF;
+  uint8_t path_len = pkt->isRouteFlood() ? pkt->getPathHashCount() : 0xFF;   // hops, not path bytes (upstream fix)
   if (path_len == 0xFF) {
-    sprintf(_origin, "(F) %s", channel_details.name);
+    snprintf(_origin, sizeof(_origin), "(F) %s", channel_details.name);
   } else {
-    sprintf(_origin, "(%d) %s", (uint32_t) path_len, channel_details.name);
+    snprintf(_origin, sizeof(_origin), "(%d) %s", (uint32_t) path_len, channel_details.name);
   }
   StrHelper::strncpy(_msg, text, sizeof(_msg));
 
@@ -808,6 +812,11 @@ void UITask::loop() {
     if (_buzzer_restore_quiet) {
       buzzer.quiet(_node_prefs->buzzer_quiet);
       _buzzer_restore_quiet = false;
+    }
+    // "set buzzer on|off" (companion CLI) changed the setting: follow it without a reboot
+    if (_node_prefs->buzzer_quiet != _buzzer_quiet_pref && !_sos_active) {
+      _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
+      buzzer.quiet(_buzzer_quiet_pref);
     }
     // keep SOS siren looping until acknowledged
     if (_sos_active) {

@@ -10,15 +10,24 @@ bool SH1106Display::i2c_probe(TwoWire &wire, uint8_t addr)
 }
 
 // Color scheme
-ColorVal UIColor::window_bkg = SH110X_BLACK;
-ColorVal UIColor::title_bkg = SH110X_BLACK;
-ColorVal UIColor::title_txt = SH110X_WHITE;
-ColorVal UIColor::primary_txt = SH110X_WHITE;
-ColorVal UIColor::secondary_txt = SH110X_WHITE;
-ColorVal UIColor::warning_txt = SH110X_WHITE;
-ColorVal UIColor::popup_bkg = SH110X_BLACK;
-ColorVal UIColor::popup_txt = SH110X_WHITE;
-ColorVal UIColor::corp_blue = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::window_bkg = SH110X_BLACK;
+__attribute__((weak)) ColorVal UIColor::title_bkg = SH110X_BLACK;
+__attribute__((weak)) ColorVal UIColor::title_txt = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::primary_txt = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::secondary_txt = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::warning_txt = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::popup_bkg = SH110X_BLACK;
+__attribute__((weak)) ColorVal UIColor::popup_txt = SH110X_WHITE;
+__attribute__((weak)) ColorVal UIColor::corp_blue = SH110X_WHITE;
+
+#ifdef SH1106_COLUMN_OFFSET
+// FieldMesh: Adafruit_SH1106G always writes from RAM column 2. The Station G2 panel shows column 0
+// at its left edge and wraps at 128, so the picture moved 2 px right and its right edge reappeared
+// on the left. _page_start_offset is protected: reach it through a member pointer of a subclass.
+struct FmSh1106Offset : Adafruit_SH1106G {
+  static void set(Adafruit_SH1106G& d, uint8_t offset) { d.*(&FmSh1106Offset::_page_start_offset) = offset; }
+};
+#endif
 
 bool SH1106Display::begin()
 {
@@ -38,6 +47,9 @@ bool SH1106Display::begin()
   // spi_dev NULL, and UITask::begin() calls turnOn() regardless of our
   // return value, which then dereferences the null spi_dev.
   bool ok = display.begin(addr ? addr : DISPLAY_ADDRESS, true);
+#ifdef SH1106_COLUMN_OFFSET   // FieldMesh: panels without the usual 2-column RAM offset (UPSTREAM_SYNC.md)
+  FmSh1106Offset::set(display, SH1106_COLUMN_OFFSET);
+#endif
   return addr != 0 && ok;
 }
 

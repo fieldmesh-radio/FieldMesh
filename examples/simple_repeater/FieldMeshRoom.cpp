@@ -12,6 +12,7 @@
 #include "FieldMeshFs.h"
 #include <new>   // placement new (room client list reset)
 #include <helpers/sensors/LPPDataHelpers.h>   // box sensor values for !status
+#include <helpers/UTF8Helpers.h>             // isValidUtf8TextAndPadding()
 
 #ifdef FIELDMESH_REPEATER
 
@@ -167,6 +168,10 @@ void MyMesh::fmRoomOnLogin(mesh::Packet* pkt, const uint8_t* secret, const mesh:
       return;   // no response, client will time out
     }
     client = _room_acl.putClient(sender, 0);
+    if (client == NULL) {   // table full of entries that must not be evicted (v1.19 ClientACL)
+      MESH_DEBUG_PRINTLN("FM room: user list full");
+      return;
+    }
     if (sender_timestamp <= client->last_timestamp) {
       MESH_DEBUG_PRINTLN("FM room: possible replay attack!");
       return;
@@ -236,6 +241,10 @@ void MyMesh::fmRoomOnData(mesh::Packet* pkt, ClientInfo* client, const uint8_t* 
       MESH_DEBUG_PRINTLN("FM room: ignoring text type %02x (no CLI on the room)", (uint32_t)flags);
       return;   // CLI goes to the repeater identity, no reply and no ACK here
     }
+    if (!mesh::isValidUtf8TextAndPadding(&data[5], len - 5)) {   // same check as upstream's room server
+      MESH_DEBUG_PRINTLN("FM room: invalid text payload");
+      return;
+    }
     if (sender_timestamp < client->last_timestamp) {
       MESH_DEBUG_PRINTLN("FM room: possible replay attack");
       return;
@@ -275,11 +284,12 @@ void MyMesh::fmRoomOnData(mesh::Packet* pkt, ClientInfo* client, const uint8_t* 
   if (type == PAYLOAD_TYPE_REQ && len >= 5) {
     uint32_t sender_timestamp;
     memcpy(&sender_timestamp, data, 4);
-    if (sender_timestamp < client->last_timestamp) {
+    // requests have their own replay counter, separate from posts (like upstream's room server)
+    if (sender_timestamp < client->last_req_timestamp) {
       MESH_DEBUG_PRINTLN("FM room: possible replay attack");
       return;
     }
-    client->last_timestamp = sender_timestamp;
+    client->last_req_timestamp = sender_timestamp;
     client->last_activity = getRTCClock()->getCurrentTime();   // keeps the client connection alive
     client->extra.room.push_failures = 0;
 

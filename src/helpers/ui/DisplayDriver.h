@@ -15,6 +15,7 @@ class DisplayDriver {
   int _w, _h;
 protected:
   DisplayDriver(int w, int h) { _w = w; _h = h; }
+  void setLogicalSize(int w, int h) { _w = w; _h = h; }
 public:
   //enum Color { DARK=0, LIGHT, RED, GREEN, BLUE, YELLOW, ORANGE }; // on b/w screen, colors will be !=0 synonym of light
 
@@ -24,10 +25,11 @@ public:
   virtual bool isOn() = 0;
   virtual bool isEink() { return false; } // default to non-eink, override in eink drivers
   virtual void forceFullRefresh() {} // next refresh will be full for eink
+  virtual void setBusyHook(void (*hook)()) {} // eink: hook is called repeatedly while waiting for panel refresh
   virtual void turnOn() = 0;
+  virtual void turnOn(int max_partial) { turnOn(); }
   virtual void turnOff() = 0;
-  virtual void blankScreen() {} // to cleanly erase screen before turning off   (FieldMesh)
-  virtual void powerOff() {}    // FieldMesh
+  virtual void turnOff(bool blank) { turnOff(); }
   virtual void clear() = 0;
   virtual void startFrame(ColorVal bkg = UIColor::window_bkg) = 0;
   virtual void setTextSize(int sz) = 0;
@@ -39,6 +41,11 @@ public:
   virtual void drawRect(int x, int y, int w, int h) = 0;
   virtual void drawXbm(int x, int y, const uint8_t* bits, int w, int h) = 0;
   virtual uint16_t getTextWidth(const char* str) = 0;
+  // FieldMesh: the new UI draws a whole 1-bit frame (rows, MSB = left pixel) in panel pixels.
+  // Drivers that scale their coordinates (GxEPD) override these to blit without scaling.
+  virtual int fmNativeWidth() { return _w; }
+  virtual int fmNativeHeight() { return _h; }
+  virtual void fmBlit(const uint8_t* bits, int w, int h) { drawXbm(0, 0, bits, w, h); }
   virtual void drawTextCentered(int mid_x, int y, const char* str) {   // helper method (override to optimise)
     int w = getTextWidth(str);
     setCursor(mid_x - w/2, y);
