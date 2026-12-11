@@ -35,3 +35,8 @@ TEST(FmGpsCli, OnlyWholeWords) {
   EXPECT_EQ(FM_GPS_UPSTREAM, fmGpsCommandKind("set gps period 3"));
   EXPECT_EQ(FM_GPS_UPSTREAM, fmGpsCommandKind(""));
 }
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

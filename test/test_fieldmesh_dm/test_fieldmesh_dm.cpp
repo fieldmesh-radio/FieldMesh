@@ -107,3 +107,8 @@ TEST(FieldMeshDmRetry, MillisWrapAround) {
   EXPECT_EQ(FmDmRetry::NONE, r.poll(t + 3000));          // wrapped, still waiting
   EXPECT_EQ(FmDmRetry::SEND, r.poll(t + 7000));
 }
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
