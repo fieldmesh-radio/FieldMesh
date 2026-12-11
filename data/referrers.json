@@ -1770,5 +1770,57 @@
    "referrer": "Yahoo",
    "uniques": 1
   }
+ ],
+ "2026-12-11": [
+  {
+   "count": 28,
+   "referrer": "Google",
+   "uniques": 23
+  },
+  {
+   "count": 14,
+   "referrer": "github.com",
+   "uniques": 5
+  },
+  {
+   "count": 11,
+   "referrer": "reddit.com",
+   "uniques": 9
+  },
+  {
+   "count": 10,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 7
+  },
+  {
+   "count": 5,
+   "referrer": "search.brave.com",
+   "uniques": 5
+  },
+  {
+   "count": 3,
+   "referrer": "Bing",
+   "uniques": 3
+  },
+  {
+   "count": 3,
+   "referrer": "radiomesh.pl",
+   "uniques": 3
+  },
+  {
+   "count": 3,
+   "referrer": "DuckDuckGo",
+   "uniques": 2
+  },
+  {
+   "count": 2,
+   "referrer": "chatgpt.com",
+   "uniques": 2
+  },
+  {
+   "count": 1,
+   "referrer": "Yahoo",
+   "uniques": 1
+  }
  ]
 }
