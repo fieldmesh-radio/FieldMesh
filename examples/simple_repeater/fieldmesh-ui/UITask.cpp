@@ -60,14 +60,14 @@ void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* fi
 void UITask::renderCurrScreen() {
   char tmp[80];
   if (millis() < _started_at + BOOT_SCREEN_MILLIS) { // boot screen
+#ifdef FIELDMESH_REPEATER
+    fmRenderBoot();   // FieldMesh logo and version, MeshCore version, node type (FieldMeshUI.cpp)
+#else
     // meshcore logo
     _display->setColor(UIColor::corp_blue);
     int logoWidth = 128;
     _display->drawXbm((_display->width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
 
-#ifdef FIELDMESH_REPEATER
-    fmRenderBoot();   // FieldMesh version, MeshCore version, node type (FieldMeshUI.cpp)
-#else
     // meshcore website
     const char* website = "https://meshcore.io";
     _display->setColor(UIColor::primary_txt);

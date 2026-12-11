@@ -86,6 +86,7 @@ equivalent place.
 | `helpers/BaseChatMesh.h/.cpp` | `lastAdvertHasLatLon()` (GPS flag of the advert being processed; replaces the old bit-4 hack in `contact.type`) |
 | `helpers/sensors/LocationProvider.h`, `MicroNMEALocationProvider.h` | NMEA sentence callback (GSV signal levels for `GpsCycle`). Not in `RakLocationProvider` (RAK4631, untested) |
 | `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | 2.4 UI: `fmNativeWidth()` / `fmNativeHeight()` / `fmBlit()` (whole 1-bit frame in panel pixels; default = `drawXbm`, GxEPD draws 200x200 unscaled). Keep the three virtuals when taking the upstream version. |
+| `helpers/ui/SH1106Display.cpp` | `SH1106_COLUMN_OFFSET` in `begin()` (helper `FmSh1106Offset` above it): sets the RAM column offset of `Adafruit_SH1106G`, only where a variant defines it (FieldMesh G2 repeater: `0`). |
 
 **Variants**
 

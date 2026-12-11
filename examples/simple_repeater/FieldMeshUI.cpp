@@ -17,23 +17,26 @@
 // Power off only on its own page (no accidental off on the status page).
 enum { FM_PAGE_STATUS = 0, FM_PAGE_OFFGRID, FM_PAGE_ROOM, FM_PAGE_ROOM_RESET, FM_PAGE_WIFI, FM_PAGE_POWER, FM_PAGE_COUNT };
 
-// Boot screen below the meshcore logo: "FieldMesh v2.2.0", the MeshCore version with
-// build date ("v1.18.0 (04 Nov 2026)", from begin()) and the node type. 21 characters fit 128 px;
-// a longer test/dev name is shortened to "FM <version>".
+// Boot screen in the 2.4 style, like the companions: FieldMesh logo, FieldMesh version, the MeshCore
+// version (from _version_info "v1.19.0 (11 Dec 2026)", without the date) and the node type.
+static uint8_t fm_rep_buf[(128 / 8) * 64];
+
 void UITask::fmRenderBoot() {
-  char line[40];
-  _display->setColor(UIColor::primary_txt);
-  _display->setTextSize(1);
-  snprintf(line, sizeof(line), "FieldMesh %s", FIELDMESH_VERSION);
-  if (_display->getTextWidth(line) > _display->width()) snprintf(line, sizeof(line), "FM %s", FIELDMESH_VERSION);
-  _display->drawTextCentered(_display->width() / 2, 22, line);
-  _display->drawTextCentered(_display->width() / 2, 35, _version_info);
-  _display->drawTextCentered(_display->width() / 2, 48, "Repeater");
+  int w = _display->width(), h = _display->height();
+  if (FmCanvas::bufferSize(w, h) > (int)sizeof(fm_rep_buf)) { w = 128; h = 64; }
+  FmCanvas c(fm_rep_buf, w, h);
+  c.clear();
+  char mc[24];
+  strncpy(mc, _version_info, sizeof(mc) - 1);
+  mc[sizeof(mc) - 1] = 0;
+  char* sp = strchr(mc, ' ');
+  if (sp) *sp = 0;
+  fmDrawSplash(c, fmFonts(false), FIELDMESH_VERSION, mc, "Repeater");
+  _display->fmBlit(c.data(), c.width(), c.height());
 }
 
 // 2.4: pages drawn with the shared UI building kit (src/helpers/ui/fieldmesh, same look as the
 // companion OLED): header with on/off symbols, page dots, key hint, page symbols after a page change.
-static uint8_t fm_rep_buf[(128 / 8) * 64];
 
 void UITask::fmRenderPage() {
   static const FmPageTab tabs[FM_PAGE_COUNT] = { { &fmIcon16_home }, { &fmIcon16_signal }, { &fmIcon16_chat },
