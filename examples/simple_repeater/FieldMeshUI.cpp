@@ -2,12 +2,12 @@
 // Same class as fieldmesh-ui/UITask.cpp, only a separate file: UITask.cpp only calls fmRenderPage(),
 // fmOnClick() and fmOnLongPress(). Only compiled in with -D FIELDMESH_REPEATER=1.
 
+#ifdef FIELDMESH_REPEATER
+
 #include "UITask.h"
 #include "target.h"
 #include <Arduino.h>
 #include <helpers/ui/fieldmesh/FmPages.h>   // FieldMesh 2.4 UI building kit
-
-#ifdef FIELDMESH_REPEATER
 
 #ifndef POWEROFF_DELAY
 #define POWEROFF_DELAY 3000   // same as in UITask.cpp
