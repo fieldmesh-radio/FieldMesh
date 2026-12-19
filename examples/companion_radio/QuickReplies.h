@@ -5,13 +5,14 @@
 // (NodePrefs::quick_reply_lang, stored in "fm" as "qr_lang"). Header-only, shared with later UIs.
 
 #define FM_QUICK_REPLY_COUNT 6
-#define FM_QUICK_REPLY_LANGS 2
+#define FM_QUICK_REPLY_LANGS 3
 
-static const char* const FM_QUICK_REPLY_LANG_NAMES[FM_QUICK_REPLY_LANGS] = { "EN", "DE" };
+static const char* const FM_QUICK_REPLY_LANG_NAMES[FM_QUICK_REPLY_LANGS] = { "EN", "DE", "IT" };
 
 static const char* const FM_QUICK_REPLIES[FM_QUICK_REPLY_LANGS][FM_QUICK_REPLY_COUNT] = {
   { "OK", "On my way", "Wait for me", "Where are you?", "At the meeting point", "Need help" },
   { "OK", "Bin unterwegs", "Wartet auf mich", "Wo bist du?", "Am Treffpunkt", "Brauche Hilfe" },
+  { "OK", "Sto arrivando", "Aspettatemi", "Dove sei?", "Al punto d'incontro", "Serve aiuto" },
 };
 
 static inline const char* fmQuickReply(uint8_t lang, int i) {

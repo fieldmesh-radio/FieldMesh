@@ -264,7 +264,7 @@ The position is used if the last fix is at most 2 minutes old. Sending an SOS sw
 **Answering and writing.** A message from a favourite can be answered right from the message or the pop-up — a channel message goes back to the same channel, a direct message as a direct message. To start a direct message: Group → menu → *All favourites* → pick one → detail page.
 
 - **Wio Tracker L1:** a keyboard, up to 20 characters — OK types, holding OK sends. *Send message* in the Messages menu writes to a channel.
-- **ThinkNode M1, T-Echo:** six quick replies (OK, On my way, Wait for me, Where are you?, At the meeting point, Need help), in English or German — switch under *Quick replies* in the Messages menu.
+- **ThinkNode M1, T-Echo:** six quick replies (OK, On my way, Wait for me, Where are you?, At the meeting point, Need help), in English, German or Italian — switch under *Quick replies* in the Messages menu.
 
 Direct messages are retried like in the app: four times direct and once as flood, or three floods if no path is known. The detail page shows `sending 2/5`, `delivered` or `failed`. What you send does not appear in the message history.
 
