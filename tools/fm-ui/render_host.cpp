@@ -56,6 +56,8 @@ int main(int argc, char** argv) {
     FmArea a;
     a = frame(TITLES[0], false, 0, act("messages", true));
     fmDrawStart(c, f, a, { false, 3, 6, "Anna", 120, true, false }); save(c, dn, "p_start", !big);
+    a = frame(TITLES[0], false, 0, act("messages", true));
+    fmDrawStart(c, f, a, { true, 3, 6, "Anna", 120, true, false }); save(c, dn, "p_start_app", !big);
     a = frame(TITLES[1], false, 1, act("send advert", false));
     fmDrawHeard(c, f, a, HEARD, 6); save(c, dn, "p_heard", !big);
     a = frame(TITLES[2], false, 2, act("menu", false));

@@ -94,7 +94,8 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
       rrect(c, x, y0, tw, th);
       c.icon(x + 5, y0 + 5, ic);
       const FmFont& vf = FmCanvas::textWidth(*f.big, val) <= tw - 10 ? *f.big : *f.title;
-      c.text(vf, x + 5, y0 + th - vf.lineHeight() + 2, val);
+      // keep the whole line box (descenders too, e.g. "App") a few pixels above the bottom border
+      c.text(vf, x + 5, y0 + th - vf.lineHeight() - 4, val);
       textR(c, cap, x + tw - 5, y0 + 6, label);
     };
     if (v.appConn) tile(X, fmIcon16_bluetooth, FM_T("App"), FM_T("on"));
