@@ -2290,5 +2290,57 @@
    "referrer": "votme.sh",
    "uniques": 1
   }
+ ],
+ "2026-12-21": [
+  {
+   "count": 21,
+   "referrer": "Google",
+   "uniques": 15
+  },
+  {
+   "count": 10,
+   "referrer": "github.com",
+   "uniques": 6
+  },
+  {
+   "count": 8,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 6
+  },
+  {
+   "count": 8,
+   "referrer": "tobiasguertler.de",
+   "uniques": 5
+  },
+  {
+   "count": 5,
+   "referrer": "DuckDuckGo",
+   "uniques": 4
+  },
+  {
+   "count": 3,
+   "referrer": "Bing",
+   "uniques": 3
+  },
+  {
+   "count": 3,
+   "referrer": "search.brave.com",
+   "uniques": 3
+  },
+  {
+   "count": 2,
+   "referrer": "votme.sh",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "Yahoo",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "chatgpt.com",
+   "uniques": 1
+  }
  ]
 }
