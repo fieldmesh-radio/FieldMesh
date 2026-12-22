@@ -53,6 +53,14 @@ struct DiscoveredNode {
 
 #include "../DmRetry.h"   // FieldMesh 2.4: direct messages written on the device
 
+// FieldMesh 2.5: settings page on the device. For now it only holds the light button settings,
+// so it exists only on boards with a light button (BACKLIGHT_BTN: ThinkNode M1, T-Echo).
+#if defined(BACKLIGHT_BTN)
+  #define FM_UI_SETTINGS 1
+#else
+  #define FM_UI_SETTINGS 0
+#endif
+
 class UITask : public AbstractUITask, public FieldMeshUiListener {
   // ── Private Member ─────────────────────────────────────────────────────────
   DisplayDriver* _display;
@@ -86,6 +94,16 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
   uint8_t _low_batt_count;   // consecutive readings below AUTO_SHUTDOWN_MILLIVOLTS
   unsigned long next_backlight_btn_check = 0;
   unsigned long _backlight_off = 0;     // backlight button devices: light on until (ui.backlight_delay)
+#if defined(BACKLIGHT_BTN)
+  // light button presets (SideButton.h)
+  bool _side_down = false;              // button held (as last seen by loop())
+  bool _side_woke = false;              // this press switched the screen on: no navigation for it
+  bool _side_hold_done = false;         // long press action already ran for this press
+  bool _side_no_peek = false;           // steady light switched off during this press: stay dark
+  bool _side_steady = false;            // steady light on (not saved)
+  unsigned long _side_down_at = 0;
+  char runSideAction(uint8_t action);
+#endif
 #if UI_HAS_JOYSTICK
   bool _buttons_locked = false;         // L1: joystick locked with Back double click (upstream v1.19)
   unsigned long _unlock_until = 0;      // a joystick press before this unlocks
@@ -127,6 +145,9 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
   void dmLoop();
   UIScreen* sos_alert;      // SOS alarm screen (received)
   UIScreen* sos_send;       // SOS send screen
+#if FM_UI_SETTINGS
+  UIScreen* settings;       // settings menu (2.5)
+#endif
 #if UI_HAS_JOYSTICK
   UIScreen* channel_select; // channel selection (L1 only)
   UIScreen* msg_compose;    // keyboard screen (L1 only)
