@@ -50,6 +50,7 @@
 #include <helpers/ui/fieldmesh/FmPages.h>   // FieldMesh 2.4 UI building kit
 #include "../ChannelText.h"
 #include "../QuickReplies.h"   // FieldMesh 2.4: quick replies (one-button boards)
+#include "../SideButton.h"     // FieldMesh 2.5: light button presets
 
 #if FM_UI_TESTPATTERN
 // FieldMesh 2.4: hardware check of the new UI frame buffer (bit order, offsets, fonts).
@@ -201,6 +202,22 @@ static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_PRESS, 
 
 static inline uint32_t fmAge(uint32_t now, uint32_t then) { return now >= then ? now - then : 0; }
 
+#if FM_UI_SETTINGS
+// FieldMesh 2.5: entries of the settings menu. The Settings page shows them as an overview (no
+// cursor, without "Back"), the settings screen lets the user change them.
+enum FmSettingsRow { FM_SET_SIDE = 0, FM_SET_HOLD, FM_SET_LIGHT, FM_SET_BACK, FM_SET_COUNT };
+struct FmSettingsValues { char hold[12]; char light[12]; };   // texts the items point to
+
+static void fmSettingsItems(FmMenuItem* items, FmSettingsValues& v, const NodePrefs* p) {
+  fmFormatSideHold(v.hold, sizeof(v.hold), fmSideHoldMs(p->side_btn_hold_ms));
+  fmFormatLightDelay(v.light, sizeof(v.light), p->ui_backlight_delay);
+  items[FM_SET_SIDE]  = { "Button", nullptr, nullptr, FM_MENU_VALUE, 0, false, fmSidePreset(p->side_btn_preset).label };
+  items[FM_SET_HOLD]  = { "Long press", nullptr, nullptr, FM_MENU_VALUE, 0, false, v.hold };
+  items[FM_SET_LIGHT] = { "Light time", nullptr, nullptr, FM_MENU_VALUE, 0, false, v.light };
+  items[FM_SET_BACK]  = { "Back", &fmIcon16_chevron_left, &fmIcon8_chevron_left, FM_MENU_PLAIN, 0, false, nullptr };
+}
+#endif
+
 // "62.5", "125", "31.25" (no trailing zeros)
 static void fmFormatBw(char* out, size_t sz, float bw) {
   snprintf(out, sz, "%.2f", bw);
@@ -351,6 +368,9 @@ class HomeScreen : public UIScreen {
 #if UI_DISCOVER_SCREEN
     DISCOVERY,  // upstream repeater discovery page
 #endif
+#if FM_UI_SETTINGS
+    SETTINGS,   // 2.5: settings overview, long press opens the settings screen
+#endif
     SOS,     // SOS page (after GPS, before count)
     Count    // keep as last
   };
@@ -412,6 +432,9 @@ class HomeScreen : public UIScreen {
 #if UI_DISCOVER_SCREEN
       case HomePage::DISCOVERY: return "Repeaters";
 #endif
+#if FM_UI_SETTINGS
+      case HomePage::SETTINGS: return "Settings";
+#endif
       case HomePage::SOS:      return "SOS";
       default:                 return "";
     }
@@ -453,6 +476,9 @@ public:
 #endif
 #if UI_DISCOVER_SCREEN
     _tabs[HomePage::DISCOVERY] = { &fmIcon16_rss };
+#endif
+#if FM_UI_SETTINGS
+    _tabs[HomePage::SETTINGS] = { &fmIcon16_fm_cog };
 #endif
     _tabs[HomePage::SOS]      = { nullptr };   // warning triangle
   }
@@ -518,6 +544,9 @@ public:
 #endif
 #if UI_DISCOVER_SCREEN
       case HomePage::DISCOVERY: act("search", true); break;
+#endif
+#if FM_UI_SETTINGS
+      case HomePage::SETTINGS: act("change", true); break;
 #endif
       case HomePage::SOS:      act("SOS", false); break;
       default: break;
@@ -644,6 +673,17 @@ public:
       else fmDrawRepeaters(c, f, a, rows, n, discovery_req_time != 0);
       if (searching) delay_ms = 1000;   // more frequent updates just after the request
 #endif
+#if FM_UI_SETTINGS
+    } else if (_page == HomePage::SETTINGS) {
+      FmMenuItem items[FM_SET_COUNT];
+      FmSettingsValues v;
+      fmSettingsItems(items, v, _node_prefs);
+      // overview: no cursor, no "Back". The entries have no icons, so the text moves into the icon
+      // column: "Button" and "Light/Lock" do not fit next to each other otherwise.
+      a.x -= 20;
+      a.w += 20;
+      fmDrawMenu(c, f, a, items, FM_SET_BACK, -1);
+#endif
     } else if (_page == HomePage::SOS) {
       fmDrawSosPage(c, f, a);
     }
@@ -727,6 +767,9 @@ public:
   bool isOnGpsPage()      const { return false; }
 #endif
   bool isOnSOSPage()      const { return _page == HomePage::SOS; }
+#if FM_UI_SETTINGS
+  bool isOnSettingsPage() const { return _page == HomePage::SETTINGS; }
+#endif
   bool isOnFirstPage()    const { return _page == HomePage::FIRST; }
 };
 
@@ -1490,6 +1533,64 @@ public:
   }
 };
 
+#if FM_UI_SETTINGS
+// ── Settings (2.5) ──────────────────────────────────────────────────────────
+// Opened with a long press on the Settings page. One button: press = next entry, hold = next value
+// of the entry, 2x = back. Every change is saved at once.
+class SettingsScreen : public UIScreen {
+  UITask*    _task;
+  NodePrefs* _node_prefs;
+  uint8_t _cursor = 0;
+
+public:
+  SettingsScreen(UITask* task, NodePrefs* node_prefs) : _task(task), _node_prefs(node_prefs) {}
+
+  void resetCursor() { _cursor = 0; }
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    FmMenuItem items[FM_SET_COUNT];
+    FmSettingsValues v;
+    fmSettingsItems(items, v, _node_prefs);
+    FmArea a = fmSubFrame(c, f, _task, "Settings", FM_H_MENU, FM_N(FM_H_MENU));
+    fmDrawMenu(c, f, a, items, FM_SET_COUNT, _cursor);
+    return 5000;
+  }
+
+  bool handleInput(char c) override {
+    if (c == KEY_NEXT || c == KEY_RIGHT) {
+      _cursor = (_cursor + 1) % FM_SET_COUNT;
+      return true;
+    }
+    if (c == KEY_PREV || c == KEY_LEFT || c == KEY_BACK) {   // 2x = back
+      _task->gotoHomeScreen();
+      return true;
+    }
+    if (c == KEY_ENTER) {   // long press, via handleLongPress
+      switch (_cursor) {
+        case FM_SET_SIDE:
+          _node_prefs->side_btn_preset = fmNextSidePreset(_node_prefs->side_btn_preset);
+          break;
+        case FM_SET_HOLD:
+          _node_prefs->side_btn_hold_ms = fmNextSideHoldMs(_node_prefs->side_btn_hold_ms);
+          break;
+        case FM_SET_LIGHT:
+          _node_prefs->ui_backlight_delay = fmNextLightDelay(_node_prefs->ui_backlight_delay);
+          break;
+        default:   // Back
+          _task->gotoHomeScreen();
+          return true;
+      }
+      the_mesh.savePrefs();
+      _task->notify(UIEventType::ack);
+      return true;
+    }
+    return false;
+  }
+};
+#endif
+
 // ── Favourites list and contact details (Group menu → All favourites) ─────
 // Read only: everything the contact list knows. The selection follows the contact (key) when the
 // order changes (distance, last heard).
@@ -1810,6 +1911,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   msg_filter  = new MsgFilterScreen(this, msg_history, node_prefs);
   fav_preview = new FavPreviewScreen(this, &rtc_clock);
   outdoor_menu = new OutdoorMenuScreen(this, node_prefs, &rtc_clock);
+#if FM_UI_SETTINGS
+  settings = new SettingsScreen(this, node_prefs);
+#endif
   fav_list     = new FavListScreen(this, &rtc_clock);
   quick_reply  = new QuickReplyScreen(this, node_prefs);
   sos_alert = new SOSAlertScreen(this, node_prefs);
@@ -2306,7 +2410,33 @@ void UITask::loop() {
 #endif
 #if defined(BACKLIGHT_BTN)
   // backlight button as upstream (v1.19): wakes the screen, light stays on for ui.backlight_delay,
-  // double click = full e-ink refresh (clears ghosting), triple click = screen off
+  // double click = full e-ink refresh (clears ghosting), triple click = screen off.
+  // FieldMesh 2.5: what a short and a long press do comes from the light button preset
+  // (SideButton.h, Settings page); preset 0 is the upstream behaviour.
+  const uint8_t side_preset = _node_prefs->side_btn_preset;
+  const bool side_lights = fmSidePresetLightsOnPress(side_preset);
+  {
+    // Press start and long press are tracked here, before MomentaryButton::check(): its long press
+    // time is fixed in the variant's target.cpp, and the screen state must be read before the block
+    // below switches the screen on.
+    bool down = backlight_btn.isPressed();
+    if (down && !_side_down) {
+      _side_down_at = millis();
+      _side_woke = _display != NULL && !_display->isOn();
+      _side_hold_done = false;
+      _side_no_peek = false;
+    }
+    _side_down = down;
+    const FmSideAction hold = fmSidePreset(side_preset).hold;
+    // a "Light" long press needs no action: the light is already on while the button is held
+    if (down && !_side_hold_done && hold != FM_SIDE_LIGHT
+        && millis() - _side_down_at >= fmSideHoldMs(_node_prefs->side_btn_hold_ms)) {
+      _side_hold_done = true;
+      backlight_btn.cancelClick();   // the release must not count as a short press as well
+      char k = runSideAction(hold);
+      if (c == 0) c = k;
+    }
+  }
   if (millis() > next_backlight_btn_check) {
     if (backlight_btn.isPressed()) {
       if (_display != NULL && !_display->isOn()) {
@@ -2314,26 +2444,35 @@ void UITask::loop() {
         _next_refresh = 0;
       }
       _auto_off = millis() + autoOffMs();
-      _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
+      if (side_lights && !_side_no_peek) {
+        _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000; // extend auto_off for backlight
+      }
     }
     next_backlight_btn_check = millis() + 100;
   }
   int bev = backlight_btn.check();
-  if (_display != NULL && bev == BUTTON_EVENT_DOUBLE_CLICK) {
+  if (bev == BUTTON_EVENT_CLICK) {
+    char k = runSideAction(fmSidePreset(side_preset).press);
+    if (c == 0) c = k;
+  } else if (_display != NULL && bev == BUTTON_EVENT_DOUBLE_CLICK) {
     _display->forceFullRefresh();
     _next_refresh = 0;
   } else if (_display != NULL && bev == BUTTON_EVENT_TRIPLE_CLICK) {
     _display->turnOff(true);
     _backlight_off = 0;
+    _side_steady = false;   // screen off: steady light off too
   }
   {
     bool backlight_state;
-    if (_node_prefs->ui_backlight_delay == -1) {
+    if (_side_steady) {
+      backlight_state = true;                       // steady light (preset) wins over ui.backlight_delay
+    } else if (_node_prefs->ui_backlight_delay == -1) {
       backlight_state = true;                       // always on
     } else if (_node_prefs->ui_backlight_delay < -1) {
       backlight_state = false;                      // always off
     } else if (_node_prefs->ui_backlight_delay == 0) {
-      backlight_state = backlight_btn.isPressed();  // only while pressed
+      // only while pressed, and only in presets where pressing gives light
+      backlight_state = side_lights && !_side_no_peek && backlight_btn.isPressed();
     } else {
       backlight_state = (millis() < _backlight_off);
     }
@@ -2657,6 +2796,17 @@ char UITask::handleLongPress(char c) {
     curr->handleInput(KEY_SELECT);
     c = 0;
 #endif
+#if FM_UI_SETTINGS
+  } else if (curr == settings) {
+    // long press in the settings screen = next value of the selected entry
+    curr->handleInput(KEY_ENTER);
+    c = 0;
+  } else if (curr == home && ((HomeScreen*)home)->isOnSettingsPage()) {
+    // long press on the Settings page = open the settings screen
+    ((SettingsScreen*)settings)->resetCursor();
+    setCurrScreen(settings);
+    c = 0;
+#endif
   } else if (curr == outdoor_menu || curr == fav_list || curr == quick_reply) {
     // Long press in menu / favourites list = execute selection
     curr->handleInput(KEY_ENTER);
@@ -2708,6 +2858,27 @@ char UITask::handleLongPress(char c) {
   }
   return c;
 }
+
+#if defined(BACKLIGHT_BTN)
+// FieldMesh 2.5: one action of the light button preset (SideButton.h).
+// Returns the key for the current screen, 0 = none.
+char UITask::runSideAction(uint8_t action) {
+  switch (action) {
+    case FM_SIDE_STEADY:
+      _side_steady = !_side_steady;
+      if (!_side_steady) {
+        _backlight_off = 0;           // off now, not after ui.backlight_delay
+        _side_no_peek = _side_down;   // and stay dark while the button is still held
+      }
+      return 0;
+    case FM_SIDE_BACK:
+      if (_side_woke) return 0;      // this press only switched the screen on, like the main button
+      return checkDisplayOn(KEY_PREV);
+    default:
+      return 0;                       // FM_SIDE_LIGHT: loop() keeps the light on while held
+  }
+}
+#endif
 
 char UITask::handleDoubleClick(char c) {
   MESH_DEBUG_PRINTLN("UITask: double click triggered");
