@@ -128,11 +128,25 @@ The T-Echo works like the ThinkNode M1. The bottom line of every screen shows wh
 | Radio | Frequency, mode, BW / SF / CR, TX power, noise floor; relay counters in Off-Grid | Off-Grid on/off |
 | GPS | Fix, position, satellites, altitude | GPS on/off |
 | Repeaters | Repeaters in direct range with the signal in both directions | Search |
+| Settings (M1, T-Echo) | Light button preset, long press time, light time; M1 also key tone and message tone | Open the settings |
 | SOS | | Send an SOS (two confirmations) |
 
 Devices with sensors also have a Sensors page. On an SOS alarm, hold (M1) or OK (L1) acknowledges it. A long press within the first 8 seconds after power-on starts the CLI rescue mode (upstream).
 
 **Light button** (ThinkNode M1, T-Echo): press = screen and light on, 2× = full E-Ink refresh (clears ghosting), 3× = screen off.
+
+The Settings page chooses what a press and a long press of the light button do. 2× and 3× stay the same in every preset, and any press switches the screen on.
+
+| Preset | Press | Long press |
+|---|---|---|
+| Light (default) | Light | Light |
+| Light/Lock | Light | Light stays on / off |
+| Back/Lock | Back (as 2× on the main button) | Light stays on / off |
+| Lock | Light stays on / off | Light stays on / off |
+
+"Light" keeps the light on while the button is held and then for the light time (0 s = off when released). A light switched on with "Lock" stays on until the next such press or 3×, and is off again after a restart. The long press time (0.5 to 1.5 s, default 1 s) only matters for the presets with "Lock".
+
+On the M1 the Settings page also switches the key tone (key actions and the start-up tune) and the message tone on and off. Triple click on the main button still turns the whole buzzer off. The SOS alarm always sounds, whatever these settings are.
 
 <details>
 <summary><strong>Display settings (MeshCore 1.19)</strong></summary>
