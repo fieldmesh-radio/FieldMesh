@@ -239,6 +239,23 @@ TEST(FieldMeshPrefs, LightButtonSettingsRoundTripInFm) {
   EXPECT_EQ(750, loaded.side_btn_hold_ms);
 }
 
+TEST(FieldMeshPrefs, TonesRoundTripInFm) {
+  NodePrefs saved;
+  EXPECT_EQ(1, saved.key_tone);   // both on by default: same sounds as before
+  EXPECT_EQ(1, saved.msg_tone);
+  saved.key_tone = 0;
+  std::string json = save(saved);
+  size_t fm = json.find("fm:{");
+  ASSERT_NE(std::string::npos, json.find("key_tone:")) << json;
+  EXPECT_GT(json.find("key_tone:"), fm) << json;
+  EXPECT_GT(json.find("msg_tone:"), fm) << json;
+  NodePrefs loaded;
+  ReplayStream in(json);
+  ASSERT_TRUE(loaded.loadSerial(in));
+  EXPECT_EQ(0, loaded.key_tone);
+  EXPECT_EQ(1, loaded.msg_tone);
+}
+
 TEST(FieldMeshPrefs, RepeatIsOffByDefault) {
   NodePrefs p;
   EXPECT_FALSE(p.isRepeatEn());

@@ -205,7 +205,13 @@ static inline uint32_t fmAge(uint32_t now, uint32_t then) { return now >= then ?
 #if FM_UI_SETTINGS
 // FieldMesh 2.5: entries of the settings menu. The Settings page shows them as an overview (no
 // cursor, without "Back"), the settings screen lets the user change them.
-enum FmSettingsRow { FM_SET_SIDE = 0, FM_SET_HOLD, FM_SET_LIGHT, FM_SET_BACK, FM_SET_COUNT };
+enum FmSettingsRow {
+  FM_SET_SIDE = 0, FM_SET_HOLD, FM_SET_LIGHT,
+#ifdef PIN_BUZZER
+  FM_SET_KEY_TONE, FM_SET_MSG_TONE,   // 2.5: tones (the SOS alarm always sounds)
+#endif
+  FM_SET_BACK, FM_SET_COUNT
+};
 struct FmSettingsValues { char hold[12]; char light[12]; };   // texts the items point to
 
 static void fmSettingsItems(FmMenuItem* items, FmSettingsValues& v, const NodePrefs* p) {
@@ -214,6 +220,10 @@ static void fmSettingsItems(FmMenuItem* items, FmSettingsValues& v, const NodePr
   items[FM_SET_SIDE]  = { "Button", nullptr, nullptr, FM_MENU_VALUE, 0, false, fmSidePreset(p->side_btn_preset).label };
   items[FM_SET_HOLD]  = { "Long press", nullptr, nullptr, FM_MENU_VALUE, 0, false, v.hold };
   items[FM_SET_LIGHT] = { "Light time", nullptr, nullptr, FM_MENU_VALUE, 0, false, v.light };
+#ifdef PIN_BUZZER
+  items[FM_SET_KEY_TONE] = { "Key tone", nullptr, nullptr, FM_MENU_TOGGLE, 0, p->key_tone != 0, nullptr };
+  items[FM_SET_MSG_TONE] = { "Message tone", nullptr, nullptr, FM_MENU_TOGGLE, 0, p->msg_tone != 0, nullptr };
+#endif
   items[FM_SET_BACK]  = { "Back", &fmIcon16_chevron_left, &fmIcon8_chevron_left, FM_MENU_PLAIN, 0, false, nullptr };
 }
 #endif
@@ -1578,6 +1588,14 @@ public:
         case FM_SET_LIGHT:
           _node_prefs->ui_backlight_delay = fmNextLightDelay(_node_prefs->ui_backlight_delay);
           break;
+#ifdef PIN_BUZZER
+        case FM_SET_KEY_TONE:
+          _node_prefs->key_tone = !_node_prefs->key_tone;
+          break;
+        case FM_SET_MSG_TONE:
+          _node_prefs->msg_tone = !_node_prefs->msg_tone;
+          break;
+#endif
         default:   // Back
           _task->gotoHomeScreen();
           return true;
@@ -1878,7 +1896,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   buzzer.begin();
   buzzer.quiet(_node_prefs->buzzer_quiet);
   _buzzer_quiet_pref = _node_prefs->buzzer_quiet;
-  buzzer.startup();   // upstream startup tune (respects buzzer_quiet)
+  if (_node_prefs->key_tone) buzzer.startup();   // upstream startup tune (respects buzzer_quiet); 2.5: key tone setting
 #endif
 
 #ifdef DISP_BACKLIGHT
@@ -1946,15 +1964,17 @@ void UITask::showAlertNext(const char* text, int duration_millis) {
 void UITask::notify(UIEventType t) {
 #if defined(PIN_BUZZER)
 switch(t){
+  // 2.5: message and key tones can be switched off separately (Settings page). The SOS alarm
+  // does not come through here (triggerSOS / playSOSAlarm), so it always sounds.
   case UIEventType::contactMessage:
     // gemini's pick
-    buzzer.play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
+    if (_node_prefs->msg_tone) buzzer.play("MsgRcv3:d=4,o=6,b=200:32e,32g,32b,16c7");
     break;
   case UIEventType::channelMessage:
-    buzzer.play("kerplop:d=16,o=6,b=120:32g#,32c#");
+    if (_node_prefs->msg_tone) buzzer.play("kerplop:d=16,o=6,b=120:32g#,32c#");
     break;
   case UIEventType::ack:
-    buzzer.play("ack:d=32,o=8,b=120:c");
+    if (_node_prefs->key_tone) buzzer.play("ack:d=32,o=8,b=120:c");
     break;
   case UIEventType::roomMessage:
   case UIEventType::newContactMessage:
