@@ -2498,5 +2498,57 @@
    "referrer": "radiomesh.pl",
    "uniques": 1
   }
+ ],
+ "2026-12-25": [
+  {
+   "count": 18,
+   "referrer": "Google",
+   "uniques": 14
+  },
+  {
+   "count": 11,
+   "referrer": "github.com",
+   "uniques": 10
+  },
+  {
+   "count": 10,
+   "referrer": "tobiasguertler.de",
+   "uniques": 7
+  },
+  {
+   "count": 9,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 7
+  },
+  {
+   "count": 5,
+   "referrer": "DuckDuckGo",
+   "uniques": 4
+  },
+  {
+   "count": 2,
+   "referrer": "Bing",
+   "uniques": 2
+  },
+  {
+   "count": 2,
+   "referrer": "votme.sh",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "com.reddit.frontpage",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "org.telegram.messenger",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "search.brave.com",
+   "uniques": 1
+  }
  ]
 }
