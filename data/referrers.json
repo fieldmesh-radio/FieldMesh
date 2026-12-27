@@ -2602,5 +2602,57 @@
    "referrer": "search.brave.com",
    "uniques": 1
   }
+ ],
+ "2026-12-27": [
+  {
+   "count": 17,
+   "referrer": "Google",
+   "uniques": 12
+  },
+  {
+   "count": 14,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 8
+  },
+  {
+   "count": 10,
+   "referrer": "github.com",
+   "uniques": 9
+  },
+  {
+   "count": 7,
+   "referrer": "tobiasguertler.de",
+   "uniques": 7
+  },
+  {
+   "count": 6,
+   "referrer": "DuckDuckGo",
+   "uniques": 5
+  },
+  {
+   "count": 2,
+   "referrer": "Bing",
+   "uniques": 2
+  },
+  {
+   "count": 2,
+   "referrer": "com.reddit.frontpage",
+   "uniques": 2
+  },
+  {
+   "count": 2,
+   "referrer": "votme.sh",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "kagi.com",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "search.brave.com",
+   "uniques": 1
+  }
  ]
 }
