@@ -2810,5 +2810,57 @@
    "referrer": "kagi.com",
    "uniques": 1
   }
+ ],
+ "2026-12-31": [
+  {
+   "count": 20,
+   "referrer": "github.com",
+   "uniques": 13
+  },
+  {
+   "count": 19,
+   "referrer": "Google",
+   "uniques": 14
+  },
+  {
+   "count": 18,
+   "referrer": "fieldmesh-radio.github.io",
+   "uniques": 11
+  },
+  {
+   "count": 10,
+   "referrer": "tobiasguertler.de",
+   "uniques": 9
+  },
+  {
+   "count": 5,
+   "referrer": "DuckDuckGo",
+   "uniques": 4
+  },
+  {
+   "count": 4,
+   "referrer": "com.reddit.frontpage",
+   "uniques": 3
+  },
+  {
+   "count": 4,
+   "referrer": "reddit.com",
+   "uniques": 2
+  },
+  {
+   "count": 1,
+   "referrer": "Bing",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "kagi.com",
+   "uniques": 1
+  },
+  {
+   "count": 1,
+   "referrer": "meshcore-ita.github.io",
+   "uniques": 1
+  }
  ]
 }
