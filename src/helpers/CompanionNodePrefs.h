@@ -63,6 +63,8 @@ public:
   uint8_t normal_cr = 0;
   FmBlockList blocklist;   // FieldMesh: nodes whose adverts this device ignores
   uint8_t quick_reply_lang = 0;   // FieldMesh 2.4: language of the quick replies (0 = English, 1 = German)
+  uint8_t side_btn_preset = 0;     // FieldMesh 2.5: light button preset (SideButton.h), 0 = upstream behaviour
+  uint16_t side_btn_hold_ms = 1000;   // FieldMesh 2.5: light button long press time in ms
 #ifdef ENABLE_WIFI_INTERFACE
   #ifndef WIFI_SSID
     #define WIFI_SSID ""
@@ -261,6 +263,8 @@ private:
       def("n_sf", _parent->normal_sf);
       def("n_cr", _parent->normal_cr);
       def("qr_lang", _parent->quick_reply_lang);
+      def("side_btn", _parent->side_btn_preset);
+      def("side_hold", _parent->side_btn_hold_ms);
       // block list: one key + name pair per used entry ("b0"/"b0n" ... "b7"/"b7n")
       static_assert(FM_BLOCK_MAX == 8, "key tables below list 8 entries");
       static const char* const key_ids[FM_BLOCK_MAX] = { "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7" };
