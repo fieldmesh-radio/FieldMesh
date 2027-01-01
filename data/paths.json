@@ -3532,5 +3532,67 @@
    "title": "/issues/68",
    "uniques": 3
   }
+ ],
+ "2027-01-01": [
+  {
+   "count": 121,
+   "path": "/fieldmesh-radio/FieldMesh",
+   "title": "Overview",
+   "uniques": 66
+  },
+  {
+   "count": 18,
+   "path": "/fieldmesh-radio/FieldMesh/issues",
+   "title": "/issues",
+   "uniques": 6
+  },
+  {
+   "count": 14,
+   "path": "/fieldmesh-radio/FieldMesh/releases/tag/v2.4.0",
+   "title": "/releases/tag/v2.4.0",
+   "uniques": 11
+  },
+  {
+   "count": 14,
+   "path": "/fieldmesh-radio/FieldMesh/discussions/39",
+   "title": "/discussions/39",
+   "uniques": 4
+  },
+  {
+   "count": 13,
+   "path": "/fieldmesh-radio/FieldMesh/pulls",
+   "title": "/pulls",
+   "uniques": 7
+  },
+  {
+   "count": 12,
+   "path": "/fieldmesh-radio/FieldMesh/discussions",
+   "title": "/discussions",
+   "uniques": 5
+  },
+  {
+   "count": 10,
+   "path": "/fieldmesh-radio/FieldMesh/tree/main/docs/FieldMesh/screens",
+   "title": "/tree/main/docs/FieldMesh/screens",
+   "uniques": 9
+  },
+  {
+   "count": 10,
+   "path": "/fieldmesh-radio/FieldMesh/tree/main",
+   "title": "/tree/main",
+   "uniques": 8
+  },
+  {
+   "count": 6,
+   "path": "/fieldmesh-radio/FieldMesh/issues/68",
+   "title": "/issues/68",
+   "uniques": 4
+  },
+  {
+   "count": 6,
+   "path": "/fieldmesh-radio/FieldMesh/blob/main/docs/FieldMesh/screens/L1_channel_select.png",
+   "title": "/blob/main/docs/FieldMesh/screens/L1_channel_select.png",
+   "uniques": 1
+  }
  ]
 }
