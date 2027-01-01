@@ -69,7 +69,7 @@
 #define LED_BUILTIN             LED_GREEN
 #define PIN_LED                 LED_BUILTIN
 #define LED_PIN                 LED_BUILTIN
-#define LED_STATE_ON            LOW
+#define LED_STATE_ON            HIGH   // FieldMesh: the red LED (pin 36) is active high, as in upstream after v1.19.0
 
 #define PIN_NEOPIXEL            (14)
 #define NEOPIXEL_NUM            (2)

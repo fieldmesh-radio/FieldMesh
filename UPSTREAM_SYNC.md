@@ -97,6 +97,7 @@ equivalent place.
 | `variants/heltec_v4/platformio.ini` | env `heltec_v4_fieldmesh_repeater` |
 | `variants/wio-tracker-l1/target.*`, `wio-tracker-l1-1w/target.*` | `joystick_up`, `joystick_down` buttons |
 | `variants/thinknode_m1/platformio.ini`, `wio-tracker-l1/platformio.ini`, `lilygo_techo/platformio.ini`, `t1000-e/platformio.ini`, `meshtracker_x1/platformio.ini` | companion envs of tested devices use the FieldMesh UI: `-I examples/companion_radio/ui-new` (or `ui-orig`) and `+<../examples/companion_radio/ui-new/*.cpp>` instead of upstream's `companion-new|orig` (marked `FieldMesh: own UI`). A newly tested device gets the same two lines. |
+| `variants/thinknode_m1/variant.h` | `LED_STATE_ON` is `HIGH`. Upstream fixed the same after v1.19.0 (PR #2105, with new LED pin names): take the upstream version of the whole file |
 
 **Other:** `license.txt` (FieldMesh copyright line).
 

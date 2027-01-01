@@ -18,15 +18,17 @@ In November 2026 all FieldMesh releases were renumbered to semantic versioning (
 
 ---
 
-## [2.4.1] — Battery Fix for Received Adverts
+## [2.4.1] — Display and LED Fixes
 
-*December 2026*
+*January 2027*
 
 Based on MeshCore v1.19.0. Installs over 2.4.0 — settings, contacts, channels and identity are kept.
 
 ### Fixes
 
 - **Adverts no longer wake the display** (ThinkNode M1, Wio Tracker L1, T-Echo) — before, every received advert switched the screen back on and restarted its auto-off time while the Recent or Group page was shown, so with many nodes around the screen hardly ever stayed dark. Now an advert only redraws the page while the screen is on; a dark screen shows the new data on the next key press. Messages and SOS still wake the display
+- **ThinkNode M1: red LED no longer stays on** — the LED was driven the wrong way round: it was lit all the time and only went off for a moment. Now it is off and blinks briefly every 4 seconds, longer when there are unread messages
+- **ThinkNode M1: "App" on the start page is no longer cut off** — with the app connected, the letters ran into the lower border of the tile
 
 ---
 
