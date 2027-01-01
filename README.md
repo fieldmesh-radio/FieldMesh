@@ -155,6 +155,8 @@ Set on the companion command line, e.g. in CLI rescue mode (see above) with a se
 
 **ThinkNode M1 GPS switch:** the GPS only runs when the hardware switch **and** the GPS setting are on. Turning the switch on also turns the setting on.
 
+**ThinkNode M1 V2:** newer units (marked "V2" on the packaging) have a different GPS chip that MeshCore does not support yet. The device shows "GPS switch is off" even when it is on; everything else works.
+
 ### T1000-E and MeshTracker X1 (no display)
 
 Both work the same; the X1 also vibrates when Off-Grid or tracking is switched and on an SOS alarm, and has its own [LED](#meshtracker-x1-led).
@@ -338,7 +340,7 @@ The room is a second identity with its own key and name, so the apps show it as 
 
 The box posts on its own: a short note when it starts ("Box started (…)") and every SOS heard in an SOS channel. Posts from the dashboard appear as "Name (WiFi)".
 
-**Commands in the room chat:**
+**Commands in the room chat** (from the MeshCore app; posts written in the dashboard go straight to the board and are not read as commands):
 
 | Command | Who | Answer |
 |---|---|---|
