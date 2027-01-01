@@ -62,7 +62,7 @@ public:
   uint8_t normal_sf = 0;
   uint8_t normal_cr = 0;
   FmBlockList blocklist;   // FieldMesh: nodes whose adverts this device ignores
-  uint8_t quick_reply_lang = 0;   // FieldMesh 2.4: language of the quick replies (0 = English, 1 = German)
+  uint8_t quick_reply_lang = 0;   // FieldMesh 2.4: language of the quick replies (0 = English, 1 = German, 2 = Italian)
 #ifdef ENABLE_WIFI_INTERFACE
   #ifndef WIFI_SSID
     #define WIFI_SSID ""
