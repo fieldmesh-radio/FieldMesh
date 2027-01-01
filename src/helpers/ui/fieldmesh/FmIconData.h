@@ -313,6 +313,28 @@ static const uint8_t fmIcon16_fm_power_bits[] = {
   0xC0,0x06,0xC0,0x06,0xE0,0x0E,0x70,0x1C,0x3F,0xF8,0x0F,0xE0,0x00,0x00,0x00,0x00,
 };
 static const FmIcon fmIcon16_fm_power = { 16, 16, fmIcon16_fm_power_bits };
+// fm-cog 16 px (FieldMesh)
+//   ................
+//   ......####......
+//   ......####......
+//   ..##.######.##..
+//   ..############..
+//   ...##########...
+//   .#####....#####.
+//   .####......####.
+//   .####......####.
+//   .#####....#####.
+//   ...##########...
+//   ..############..
+//   ..##.######.##..
+//   ......####......
+//   ......####......
+//   ................
+static const uint8_t fmIcon16_fm_cog_bits[] = {
+  0x00,0x00,0x03,0xC0,0x03,0xC0,0x37,0xEC,0x3F,0xFC,0x1F,0xF8,0x7C,0x3E,0x78,0x1E,
+  0x78,0x1E,0x7C,0x3E,0x1F,0xF8,0x3F,0xFC,0x37,0xEC,0x03,0xC0,0x03,0xC0,0x00,0x00,
+};
+static const FmIcon fmIcon16_fm_cog = { 16, 16, fmIcon16_fm_cog_bits };
 // fm-test-arrow 16 px (FieldMesh)
 //   ##..............
 //   ###.......#.....
@@ -340,3 +362,8 @@ static const uint8_t fmIcon8_fm_marker_bits[] = {
   0x38,0x7C,0xEE,0xEE,0x7C,0x38,0x10,0x00,
 };
 static const FmIcon fmIcon8_fm_marker = { 8, 8, fmIcon8_fm_marker_bits };
+// fm-cog 8 px (FieldMesh)
+static const uint8_t fmIcon8_fm_cog_bits[] = {
+  0x18,0x7E,0x66,0xE7,0xE7,0x66,0x7E,0x18,
+};
+static const FmIcon fmIcon8_fm_cog = { 8, 8, fmIcon8_fm_cog_bits };
